@@ -82,7 +82,11 @@ class Term {
   cols = 80;
   cells = [];
   autoMsgs = [];
+  statuses = [];
+  hello = null;
   apply(msg) {
+    if (msg.t === 'hello') this.hello = msg;
+    else if (msg.t === 'status') this.statuses.push({ status: msg.status, detail: String(msg.detail ?? '') });
     if (msg.t === 'screen') {
       this.rows = msg.rows;
       this.cols = msg.cols;
@@ -102,9 +106,9 @@ class Term {
 }
 
 /** Open a session as `as` (Node's WebSocket cannot set headers, so use ws). */
-async function openSession(systemId, as) {
+async function openSession(systemId, as, query = `system=${systemId}`) {
   const { WebSocket } = await import('ws');
-  const sock = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws?system=${systemId}`, {
+  const sock = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws?${query}`, {
     headers: as ? { [ID_HEADER]: as } : {}
   });
   const term = new Term();
@@ -148,7 +152,8 @@ async function main() {
         ADMIN_PIN,
         TRUSTED_USER_HEADER: ID_HEADER,
         CREDENTIAL_KEY: 'test-credential-key-0123456789abcdef',
-        SESSION_GRACE_MS: '0',
+        // Detached sessions linger (as in production) so re-attach is testable.
+        SESSION_GRACE_MS: '60000',
         WEB5250_DB: DB
       }
     })
@@ -220,6 +225,30 @@ async function main() {
   s = await openSession(sysId, 'bob');
   check('bob still gets the shared account', await waitFor(s.term, signedOnAs(SHARED_USER), 8000, 'shared sign-on'));
   s.sock.close();
+  console.log('\nB2. A session only re-attaches for its owner');
+  s = await openSession(sysId, 'alice');
+  await waitFor(s.term, signedOnAs(ALICE_USER), 8000, 'alice sign-on');
+  const aliceToken = s.term.hello?.sessionToken;
+  check("alice's session has a re-attach token", typeof aliceToken === 'string' && aliceToken.length > 0);
+  s.sock.close();
+  await sleep(300);
+  const hijack = await openSession(sysId, 'bob', `attach=${aliceToken}&system=${sysId}`);
+  check(
+    "bob cannot re-attach alice's session (same browser, next login)",
+    await waitFor(
+      hijack.term,
+      (t) => t.statuses.some((x) => x.status === 'error' && x.detail.includes('another user')),
+      5000,
+      'attach refusal'
+    )
+  );
+  await sleep(300);
+  check("bob never sees alice's signed-on screen", !signedOnAs(ALICE_USER)(hijack.term));
+  hijack.sock.close();
+  const back = await openSession(sysId, 'alice', `attach=${aliceToken}&system=${sysId}`);
+  check('alice can still re-attach her own session', await waitFor(back.term, signedOnAs(ALICE_USER), 5000, 'alice re-attach'));
+  back.sock.send(JSON.stringify({ t: 'end' }));
+  back.sock.close();
   const used = (await http('GET', 'api/me/credentials', { as: 'alice' })).data.credentials[0];
   check('last-used is stamped', typeof used.lastUsedAt === 'number');
 
