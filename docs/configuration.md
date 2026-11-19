@@ -28,7 +28,7 @@ for a commented template and `docker-compose.yml` for the full wiring:
 | `PRINTJOBS_MAX_BYTES` | Spool-job retention: total bytes kept per system (drop-oldest) | `104857600` (100 MB) |
 | `PRINTJOBS_TTL_MS` | Spool-job retention: age limit, swept periodically and at boot | `2592000000` (30 days) |
 | `AUDIT_TTL_MS` | Audit-trail retention: rows older than this are pruned (a 5000-row cap bounds size on busy systems) | `2592000000` (30 days) |
-| `TRUSTED_USER_HEADER` | Edge-injected identity header (e.g. the header Pangolin sets). Stamps sessions with the user's identity (console, assist prompts, audit, History). Only safe when the container is reachable solely through the edge | – |
+| `TRUSTED_USER_HEADER` | Edge-injected identity header (e.g. the header Pangolin sets). Stamps sessions with the user's identity (console, assist prompts, audit, History) and keys users' [saved sign-ons](automation.md#my-sign-on-each-users-own-saved-credential). Only safe when the container is reachable solely through the edge | – |
 | `ASSIST_ENABLED` | Remote assist: viewers of a share link may request control | `true` |
 | `ASSIST_MAX_MS` | Remote assist: maximum control-lease duration | `1800000` (30 min) |
 | `ASSIST_IDLE_MS` | Remote assist: auto-release after this much controller inactivity | `300000` (5 min) |

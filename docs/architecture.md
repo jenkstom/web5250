@@ -12,6 +12,18 @@
 - `src/server/systems.ts` + `src/server/api.ts` — SQLite-backed system
   catalog (node:sqlite) and the JSON API feeding the connection menu and its
   PIN-gated admin editor.
+- `src/server/user-credentials.ts` — per-user saved sign-ons ("My sign-on"):
+  one SQLite row per (edge identity, system key); passwords sealed with
+  AES-256-GCM under a scrypt key derived from `CREDENTIAL_KEY`, with
+  identity, system and profile bound in as AAD so a row copied elsewhere
+  fails to open. A host rejection pauses the row (`failed` — never retried
+  automatically, protecting the profile's QMAXSIGN limit); rows sealed under
+  an older key are kept as `rekey` but never used. `api.ts` serves them
+  under `/api/me/credentials` (own rows; the identity comes from the
+  `TRUSTED_USER_HEADER` request header) and `/api/admin/user-credentials`
+  (list + revoke), all audited (`credential.*`); `index.ts` signs sessions
+  on with the user's own row ahead of shared accounts and refuses a
+  re-attach of a session by a different identity.
 - `src/server/index.ts` — HTTP static serving (sub-path tolerant), `/healthz`,
   `/api/*`, WS upgrade handling with menu-system resolution.
 - `src/client/` — canvas terminal, keyboard interception, OIA bar, keypad.

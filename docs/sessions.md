@@ -53,6 +53,13 @@ and can be re-bound to a new connection:
   menu.
 - **Pop-out** uses the same mechanism to move a pane's session into a real
   browser window (`?attach=<token>` deep link).
+- **Ownership**: with an edge identity configured (`TRUSTED_USER_HEADER`), a
+  session belongs to the identity that opened it. A reattach by a different
+  identity — say, the next person to sign in on a shared browser — is
+  refused ("This session belongs to another user."), audited as
+  `session.attach-refused`, and the browser falls back to a fresh session of
+  its own instead of resuming one signed on as somebody else (possibly via
+  their [saved sign-on](automation.md#my-sign-on-each-users-own-saved-credential)).
 - The **Reconnect** button first tries to reattach, so a dropped Wi-Fi link
   no longer costs you your sign-on or your half-filled screen.
 - After the grace expires with nobody reattached, the session is torn down
@@ -62,8 +69,9 @@ and can be re-bound to a new connection:
 the registry is in-memory) reports the failure and, if the URL also carries
 `?system=<id>`, falls back to a fresh session on that system. The token is a
 bearer credential for the session within your origin — the same trust model
-as the rest of the app (Pangolin enforces identity at the edge) — and
-`SESSION_GRACE_MS=0` restores the strict socket-closed-equals-session-ended
-behaviour everywhere. `?auto=1` embedded launches always keep that strict
-contract, so embedders' "removing the iframe ends the session" assumption
-holds unchanged.
+as the rest of the app (Pangolin enforces identity at the edge) — and, when
+the edge identity is configured, it is further bound to that identity (see
+**Ownership** above). `SESSION_GRACE_MS=0` restores the strict
+socket-closed-equals-session-ended behaviour everywhere. `?auto=1` embedded
+launches always keep that strict contract, so embedders' "removing the
+iframe ends the session" assumption holds unchanged.

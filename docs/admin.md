@@ -83,6 +83,17 @@ logs the substitution; the actual name is shown next to the connection
 state once the session opens. Leave it empty to use the configured device
 prefix with a random suffix.
 
+**Users' saved sign-ons** (the *Settings* tab): with
+[My sign-on](automation.md#my-sign-on-each-users-own-saved-credential)
+enabled — `TRUSTED_USER_HEADER` plus `CREDENTIAL_KEY` — the tab lists every
+row users have saved: who, for which system and IBM i user profile, and its
+state (`ok`, *failed* — paused after a host rejection — or `rekey` after a
+`CREDENTIAL_KEY` rotation), each with a **Revoke** button. Saves, removals,
+revocations and rejections are audited (`credential.*`); no route ever
+returns a password. Deleting a system in the editor purges every saved
+sign-on for it, and rotating `CREDENTIAL_KEY` leaves every row unreadable
+until its owner saves again.
+
 The JSON API behind it (all sub-path tolerant, like `/healthz`):
 
 | Method & path | Auth | Purpose |
@@ -121,6 +132,11 @@ The JSON API behind it (all sub-path tolerant, like `/healthz`):
 | `POST /api/admin/recordings/<id>/link` | token | mint a replay link |
 | `DELETE /api/admin/recordings/<id>` | token | delete one recording (a live one is stopped first) |
 | `DELETE /api/admin/replay/<token>` | token | revoke a replay link |
+| `GET /api/me/credentials` | edge identity | the caller's own saved sign-ons (profile names + states; no passwords) |
+| `PUT /api/me/credentials/<system>` | edge identity | `{user, password}` save / replace own sign-on for that system |
+| `DELETE /api/me/credentials/<system>` | edge identity | remove own saved sign-on |
+| `GET /api/admin/user-credentials` | token | who saved which profile where, with row states |
+| `DELETE /api/admin/user-credentials` | token | `{identity, systemKey}` revoke one saved sign-on (audited) |
 | `GET /api/recordings/mine` | edge identity | the requesting user's own recordings |
 | `POST /api/replay/mint` | edge identity | mint a replay link for an own recording |
 | `GET /api/replay/<token>` | – | one recording: metadata + frames (revocable token) |

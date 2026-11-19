@@ -423,7 +423,13 @@ const adminPages: HelpPage[] = [
         `The password is typed server-side into the sign-on screen and never reaches the browser; a ` +
           `rejected sign-on ends the session with "Sign-on failed".`
       ),
-      p(`The optional {{protection PIN|a-settings}} gates these sign-ons behind a shared secret.`)
+      p(`The optional {{protection PIN|a-settings}} gates these sign-ons behind a shared secret.`),
+      p(
+        `Users can keep their OWN sign-on per system - {{My sign-on|u-signon}} - which wins over this ` +
+          `shared account for them alone. The Settings tab lists every saved row (who saved it, for ` +
+          `which system and user profile, paused or working) with a Revoke button; deleting the ` +
+          `system purges its saved rows.`
+      )
     ]
   },
   {
