@@ -110,6 +110,15 @@ const userPages: HelpPage[] = [
           `credential never reaches your browser, and password fields are always blanked on screen.`
       ),
       p(`What you see: a short Connecting phase while the sign-on is typed, then your initial program's screen.`),
+      h('Your own saved sign-on'),
+      p(
+        `When the gateway allows it, the system menu has a My sign-on button (or press M). Pick a ` +
+          `system, enter your own user profile and password, and Save: from then on opening that system ` +
+          `signs you on as yourself, and its row shows "my sign-on". The password is stored encrypted on ` +
+          `the gateway for you alone and is never shown again. If the host rejects it (you changed your ` +
+          `password), the saved sign-on is paused - the row shows "my sign-on PAUSED" - so it cannot lock ` +
+          `your profile; open My sign-on and save the new password. Remove deletes it.`
+      ),
       h('The protection PIN'),
       p(
         `The administrator can protect automatic sign-on with a shared PIN. When one is set, opening an ` +

@@ -26,6 +26,7 @@ import { Recordings } from './recordings.ts';
 import { AdminAuth } from './admin-auth.ts';
 import { Settings } from './settings.ts';
 import { Keymaps } from './keymaps.ts';
+import { UserCredentials, systemKeyOf } from './user-credentials.ts';
 import { createApiHandler } from './api.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -58,6 +59,10 @@ const settings = new Settings(cfg.dbPath);
 // Admin-managed keyboard maps, applied per system or gateway-wide (the
 // Keymaps tab; overlays the client's built-in browser mapping).
 const keymaps = new Keymaps(cfg.dbPath);
+// Per-user saved sign-ons: only with an edge identity to key them by and a
+// secret to seal them with (same SQLite file, AES-256-GCM).
+const userCredentials =
+  cfg.credentialKey && cfg.trustedUserHeader ? new UserCredentials(cfg.dbPath, cfg.credentialKey) : null;
 const api = createApiHandler(cfg, systems, {
   printers,
   audit,
@@ -67,6 +72,7 @@ const api = createApiHandler(cfg, systems, {
   settings,
   directory,
   keymaps,
+  userCredentials,
   onSystemsChanged: () => printers.sync()
 });
 
@@ -291,9 +297,27 @@ async function openSession(
   // the sign-on automation only; it is never stored or sent to the browser.
   // Manually-configured systems may carry their own stored pair (admin
   // editor) - the same automatic sign-on, sourced from the catalog.
-  let signOnCredentials: { user: string; password: string; source: 'directory' | 'system' } | undefined;
+  let signOnCredentials: import('./gateway.ts').SessionQuery['signOnCredentials'];
   let signOnIssue: string | null = null;
-  if (system?.directoryRef && directory.enabled) {
+  // The user's own saved sign-on wins over any shared account: it is who
+  // they are on that host. A paused (rejected) or unreadable one is skipped
+  // and the shared sources below apply as before.
+  if (system && identity && userCredentials) {
+    const key = systemKeyOf(system.id);
+    const own = userCredentials.resolve(identity, key);
+    if (own) {
+      signOnCredentials = {
+        user: own.user,
+        password: own.password,
+        source: 'user',
+        onRejected: () => {
+          userCredentials.markFailed(identity, key);
+          audit.log(identity, 'credential.rejected', system.name, own.user);
+        }
+      };
+    }
+  }
+  if (!signOnCredentials && system?.directoryRef && directory.enabled) {
     try {
       const cred = await directory.credentials(system.directoryRef);
       if (cred) signOnCredentials = { user: cred.username, password: cred.password, source: 'directory' };

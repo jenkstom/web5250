@@ -43,6 +43,9 @@ export interface MenuSystem {
   directory?: boolean | null;
   /** True: the directory holds a sign-on credential (sessions sign on alone). */
   autoSignOn?: boolean;
+  /** The viewer's own saved sign-on for this system: usable, paused after a
+   *  host rejection, or unreadable after a gateway key change. */
+  mySignOn?: 'ok' | 'failed' | 'rekey' | null;
   /** Admin-only copy: a stored sign-on pair (present on the authenticated rows). */
   signOnUser?: string | null;
   signOnPassword?: string | null;
@@ -62,6 +65,8 @@ interface Meta {
   directory?: boolean;
   /** The sign-on protection PIN is armed (prompt before automatic sign-on). */
   signOnPin?: boolean;
+  /** Users can save their own per-system sign-on (CREDENTIAL_KEY set). */
+  userCredentials?: boolean;
   termTypes: string[];
   codePages: string[];
   defaults: { port: number; ssl: boolean; termType: string; codePage: string; devPrefix: string };
@@ -184,6 +189,7 @@ export async function showMenu(callback: (s: MenuSystem) => void): Promise<void>
     window.setTimeout(() => menu.classList.remove('boot'), 600);
   }
   meta ??= await loadMeta();
+  $('menu-mysignon-btn').classList.toggle('hidden', meta?.userCredentials !== true);
   try {
     systems = await fetchSystems();
     $('menu-error').classList.add('hidden');
@@ -225,7 +231,10 @@ function rowFlags(s: MenuSystem): string {
   if (s.viaProxy) out += ' · SOCKS5';
   if (s.printerEnabled) out += ' · printer';
   if (s.directory) out += ' · directory';
-  if (s.autoSignOn) out += ' · auto sign-on';
+  if (s.mySignOn === 'ok') out += ' · my sign-on';
+  else if (s.mySignOn === 'failed') out += ' · my sign-on PAUSED';
+  else if (s.mySignOn === 'rekey') out += ' · my sign-on (save again)';
+  if (s.autoSignOn && s.mySignOn !== 'ok') out += ' · auto sign-on';
   return out;
 }
 
@@ -461,6 +470,9 @@ export function initMenu(): void {
     } else if (e.key === 'a' || e.key === 'A') {
       e.preventDefault();
       openAdmin();
+    } else if ((e.key === 'm' || e.key === 'M') && meta?.userCredentials) {
+      e.preventDefault();
+      openMySignOn();
     } else if (e.key === '?') {
       e.preventDefault();
       openHelp('user');
@@ -472,6 +484,7 @@ export function initMenu(): void {
   $('menu-go').addEventListener('click', () => connectTo(selected));
   $('menu-help-btn').addEventListener('click', () => openHelp('user'));
   $('menu-admin-btn').addEventListener('click', openAdmin);
+  $('menu-mysignon-btn').addEventListener('click', openMySignOn);
   $('menu-prev').addEventListener('click', () => turnPage(-1));
   $('menu-next').addEventListener('click', () => turnPage(1));
 
@@ -494,6 +507,7 @@ export function initMenu(): void {
 
   initAdmin();
   initSignOnPinPrompt();
+  initMySignOn();
 }
 
 // ---------------------------------------------------------- pane pickers
@@ -1064,7 +1078,74 @@ function stopConsolePoll(): void {
 // shared gate in front of automatic sign-on (promptSignOnPin is the user
 // side of the same setting).
 
+interface UserCredentialRow {
+  identity: string;
+  systemKey: string;
+  systemName: string | null;
+  user: string;
+  state: 'ok' | 'failed' | 'rekey';
+  lastUsedAt: number | null;
+}
+
+/** The Settings tab's list of users' saved sign-ons (admin may revoke). */
+async function refreshUserCredentials(): Promise<void> {
+  const list = $('usercred-list');
+  try {
+    const res = await adminCall('GET', 'api/admin/user-credentials');
+    if (!res.ok) throw new Error(String(res.status));
+    const data = (await res.json()) as { enabled?: boolean; credentials?: UserCredentialRow[] };
+    if (!data.enabled) {
+      list.replaceChildren(
+        Object.assign(document.createElement('li'), {
+          textContent: 'Off — set CREDENTIAL_KEY and TRUSTED_USER_HEADER on the gateway to let users save their own sign-on.'
+        })
+      );
+      return;
+    }
+    const rows = data.credentials ?? [];
+    if (rows.length === 0) {
+      list.replaceChildren(Object.assign(document.createElement('li'), { textContent: 'No saved sign-ons.' }));
+      return;
+    }
+    list.replaceChildren(
+      ...rows.map((c) => {
+        const li = document.createElement('li');
+        li.className = 'usercred-row';
+        const who = document.createElement('span');
+        who.textContent = c.identity;
+        const sys = document.createElement('span');
+        sys.textContent = c.systemName ?? `${c.systemKey} (gone)`;
+        const usr = document.createElement('span');
+        usr.textContent =
+          c.user + (c.state === 'failed' ? ' · PAUSED' : c.state === 'rekey' ? ' · old key' : '');
+        if (c.state !== 'ok') usr.className = 'state-failed';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ghost';
+        btn.textContent = 'Revoke';
+        btn.addEventListener('click', () => void revokeUserCredential(c, btn));
+        li.append(who, sys, usr, btn);
+        return li;
+      })
+    );
+  } catch {
+    list.replaceChildren(Object.assign(document.createElement('li'), { textContent: 'list unavailable' }));
+  }
+}
+
+async function revokeUserCredential(c: UserCredentialRow, btn: HTMLButtonElement): Promise<void> {
+  if (!window.confirm(`Revoke ${c.identity}'s saved sign-on (${c.user}) for ${c.systemName ?? c.systemKey}?`)) return;
+  btn.disabled = true;
+  const res = await adminCall('DELETE', 'api/admin/user-credentials', {
+    identity: c.identity,
+    systemKey: c.systemKey
+  });
+  if (!res.ok) btn.disabled = false;
+  await refreshUserCredentials();
+}
+
 async function refreshSettings(): Promise<void> {
+  void refreshUserCredentials();
   const status = $('settings-signonpin-status');
   const input = $<HTMLInputElement>('f-signonpin');
   try {
@@ -2532,6 +2613,161 @@ function initSignOnPinPrompt(): void {
       if (e.key !== 'Escape' || $('signon-pin-modal').classList.contains('hidden')) return;
       e.stopPropagation();
       settleSignOnPin(undefined);
+    },
+    true
+  );
+}
+
+// ------------------------------------------------------- my sign-on ----
+// Each signed-in user (edge identity) can store their own IBM i user profile
+// and password per system; opening that system then signs them on with it.
+// The password goes to the gateway once, on Save, and is sealed there - the
+// dialog only ever learns the saved profile name and its state.
+
+/** The system the open dialog edits (the menu selection when it opened). */
+let mySignOnSystem: MenuSystem | null = null;
+
+function mySignOnUrl(s: MenuSystem): string {
+  return api(`api/me/credentials/${encodeURIComponent(String(s.id))}`);
+}
+
+async function openMySignOn(): Promise<void> {
+  const s = viewSystems()[selected];
+  if (!s || !meta?.userCredentials) return;
+  mySignOnSystem = s;
+  const user = $<HTMLInputElement>('mysignon-user');
+  const pw = $<HTMLInputElement>('mysignon-password');
+  $('mysignon-lead').textContent = `System: ${s.name} (${s.host})`;
+  $('mysignon-error').textContent = '';
+  pw.value = '';
+  user.value = '';
+  $('mysignon-state').textContent = 'Loading…';
+  $<HTMLButtonElement>('mysignon-remove').disabled = true;
+  $('mysignon-modal').classList.remove('hidden');
+  window.setTimeout(() => user.focus(), 0);
+  try {
+    const res = await fetch(api('api/me/credentials'), { headers: { accept: 'application/json' } });
+    const data = (await res.json().catch(() => ({}))) as {
+      credentials?: { systemKey: string; user: string; state: string; lastUsedAt: number | null }[];
+      error?: string;
+    };
+    if (mySignOnSystem !== s) return; // closed or switched while loading
+    if (!res.ok) {
+      $('mysignon-state').textContent = '';
+      $('mysignon-error').textContent = data.error ?? `Could not load your sign-ons (${res.status})`;
+      return;
+    }
+    const mine = data.credentials?.find((c) => c.systemKey === String(s.id));
+    if (!mine) {
+      $('mysignon-state').textContent = 'Nothing saved for this system yet.';
+      return;
+    }
+    user.value = mine.user;
+    $<HTMLButtonElement>('mysignon-remove').disabled = false;
+    $('mysignon-state').textContent =
+      mine.state === 'failed'
+        ? `Saved as ${mine.user} — PAUSED: the host rejected it. Enter the current password and Save.`
+        : mine.state === 'rekey'
+          ? `Saved as ${mine.user}, but the gateway's key changed. Enter the password again and Save.`
+          : `Saved as ${mine.user}${mine.lastUsedAt ? ` · last used ${new Date(mine.lastUsedAt).toLocaleString()}` : ' · not used yet'}.`;
+    window.setTimeout(() => pw.focus(), 0);
+  } catch {
+    $('mysignon-state').textContent = '';
+    $('mysignon-error').textContent = 'network error - is the gateway reachable?';
+  }
+}
+
+function closeMySignOn(): void {
+  if ($('mysignon-modal').classList.contains('hidden')) return;
+  $('mysignon-modal').classList.add('hidden');
+  $<HTMLInputElement>('mysignon-password').value = '';
+  mySignOnSystem = null;
+  if (menuVisible()) $('menu-option').focus();
+}
+
+/** Re-read the list so the row flags (· my sign-on) reflect the change. */
+async function refreshAfterMySignOn(): Promise<void> {
+  try {
+    systems = await fetchSystems();
+    render();
+  } catch {
+    /* the next showMenu will retry */
+  }
+}
+
+async function saveMySignOn(): Promise<void> {
+  const s = mySignOnSystem;
+  if (!s) return;
+  const errEl = $('mysignon-error');
+  const user = $<HTMLInputElement>('mysignon-user').value.trim().toUpperCase();
+  const pwInput = $<HTMLInputElement>('mysignon-password');
+  if (!user || !pwInput.value) {
+    errEl.textContent = 'Enter both your user profile and its password.';
+    return;
+  }
+  try {
+    const res = await fetch(mySignOnUrl(s), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ user, password: pwInput.value })
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      errEl.textContent = data.error ?? `Save failed (${res.status})`;
+      return;
+    }
+  } catch {
+    errEl.textContent = 'network error - is the gateway reachable?';
+    return;
+  }
+  pwInput.value = '';
+  closeMySignOn();
+  await refreshAfterMySignOn();
+}
+
+async function removeMySignOn(): Promise<void> {
+  const s = mySignOnSystem;
+  if (!s) return;
+  if (!window.confirm(`Remove your saved sign-on for ${s.name}?`)) return;
+  try {
+    const res = await fetch(mySignOnUrl(s), { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      $('mysignon-error').textContent = data.error ?? `Remove failed (${res.status})`;
+      return;
+    }
+  } catch {
+    $('mysignon-error').textContent = 'network error - is the gateway reachable?';
+    return;
+  }
+  closeMySignOn();
+  await refreshAfterMySignOn();
+}
+
+function initMySignOn(): void {
+  $('mysignon-save').addEventListener('click', () => void saveMySignOn());
+  $('mysignon-remove').addEventListener('click', () => void removeMySignOn());
+  $('mysignon-close').addEventListener('click', closeMySignOn);
+  const user = $<HTMLInputElement>('mysignon-user');
+  user.addEventListener('input', () => {
+    const cleaned = user.value.toUpperCase().replace(/[^A-Z0-9#$@_]/g, '').slice(0, 10);
+    if (cleaned !== user.value) user.value = cleaned;
+  });
+  for (const id of ['mysignon-user', 'mysignon-password']) {
+    $(id).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void saveMySignOn();
+      }
+    });
+  }
+  // Escape closes the dialog without reaching the menu underneath.
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape' || $('mysignon-modal').classList.contains('hidden')) return;
+      e.stopPropagation();
+      closeMySignOn();
     },
     true
   );

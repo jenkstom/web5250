@@ -84,6 +84,12 @@ export interface Config {
    * meaningful when the container is reachable solely through the edge.
    */
   trustedUserHeader: string | null;
+  /**
+   * Secret the per-user saved sign-ons are encrypted with (CREDENTIAL_KEY,
+   * >= 32 chars). Null = the feature is off. Changing it invalidates every
+   * saved sign-on (users are asked to save again).
+   */
+  credentialKey: string | null;
   /** Remote assist: allow viewers to request control of a session. */
   assistEnabled: boolean;
   /** Remote assist: maximum control-lease duration. */
@@ -177,6 +183,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error('ADMIN_PIN must be at least 4 characters (or empty to disable administration)');
   }
 
+  const credentialKey = env.CREDENTIAL_KEY?.trim() || null;
+  if (credentialKey !== null && credentialKey.length < 32) {
+    throw new Error('CREDENTIAL_KEY must be at least 32 characters (e.g. `openssl rand -base64 32`), or empty to disable saved sign-ons');
+  }
+  if (credentialKey !== null && !env.TRUSTED_USER_HEADER?.trim()) {
+    console.warn('[config] CREDENTIAL_KEY set without TRUSTED_USER_HEADER - saved sign-ons stay off (they are per edge identity)');
+  }
+
   // Directory service (optional): menu entries + auto sign-on credentials
   // served by a small HTTPS microservice in front of an existing database.
   const directoryUrl = env.DIRECTORY_URL?.trim() || null;
@@ -262,6 +276,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     auditTtlMs: clampInt(env.AUDIT_TTL_MS, 60_000, 365 * 24 * 60 * 60 * 1000, 30 * 24 * 60 * 60 * 1000),
     // HTTP header names arrive case-insensitively; normalize once here.
     trustedUserHeader: env.TRUSTED_USER_HEADER?.trim().toLowerCase() || null,
+    credentialKey,
     assistEnabled: bool(env.ASSIST_ENABLED, true),
     assistMaxMs: clampInt(env.ASSIST_MAX_MS, 10_000, 24 * 60 * 60 * 1000, 30 * 60 * 1000),
     assistIdleMs: clampInt(env.ASSIST_IDLE_MS, 10_000, 24 * 60 * 60 * 1000, 5 * 60 * 1000),

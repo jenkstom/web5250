@@ -87,6 +87,7 @@
             <span class="spacer"></span>
             <button id="menu-splith" type="button" title="Split the current pane side by side (left and right)">Split ↔</button>
             <button id="menu-splitv" type="button" title="Split the current pane into top and bottom">Split ↕</button>
+            <button id="menu-mysignon-btn" type="button" class="ghost hidden" title="Save your own sign-on for the selected system (M works too)">My sign-on</button>
             <button id="menu-help-btn" type="button" class="ghost" title="Open the user guide (? works too)">Help</button>
             <button id="menu-admin-btn" type="button" class="ghost" title="Edit the system list">Admin</button>
           </div>
@@ -309,6 +310,11 @@
                   <button id="settings-save" type="button" class="primary">Save</button>
                   <button id="settings-clear" type="button" class="ghost">Clear protection</button>
                 </div>
+                <div class="panel-title small">USERS' SAVED SIGN-ONS</div>
+                <p id="usercred-lead" class="admin-lead">Sign-ons users saved for themselves with
+                  <em>My sign-on</em> (stored encrypted; passwords are never shown). Revoke one to
+                  stop it signing that user on — they can save it again.</p>
+                <ul id="usercred-list" class="usercred-list"></ul>
               </div>
             </div>
           </div>
@@ -330,6 +336,29 @@
             <button id="signon-pin-ok" type="button" class="primary">Sign on automatically</button>
             <button id="signon-pin-skip" type="button" class="ghost">Sign on myself</button>
             <button id="signon-pin-cancel" type="button" class="ghost">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="mysignon-modal" class="hidden">
+        <div id="mysignon-card" role="dialog" aria-labelledby="mysignon-title">
+          <div id="mysignon-title" class="panel-title">MY SIGN-ON</div>
+          <p id="mysignon-lead" class="admin-lead"></p>
+          <p class="admin-lead">Your user profile and password are stored encrypted on the
+            gateway, only for you, and used to sign you on when you open this system.
+            They are never shown again or sent to the browser.</p>
+          <p id="mysignon-state" class="admin-lead"></p>
+          <div class="admin-fields">
+            <label for="mysignon-user">User profile</label>
+            <input id="mysignon-user" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10" />
+            <label for="mysignon-password">Password</label>
+            <input id="mysignon-password" type="password" autocomplete="new-password" maxlength="128" />
+          </div>
+          <p id="mysignon-error" class="admin-error" role="alert"></p>
+          <div class="admin-actions">
+            <button id="mysignon-save" type="button" class="primary">Save</button>
+            <button id="mysignon-remove" type="button" class="ghost">Remove</button>
+            <button id="mysignon-close" type="button" class="ghost">Close</button>
           </div>
         </div>
       </div>

@@ -46,6 +46,7 @@ for a commented template and `docker-compose.yml` for the full wiring:
 | `WS_PING_INTERVAL_MS` | Browser-liveness ping cadence; a vanished front-end's socket is dropped after `WS_PING_MAX_MISSES` missed pongs — grace ≈ interval × misses | `30000` |
 | `WS_PING_MAX_MISSES` | Consecutive missed pongs tolerated before a dead browser socket is dropped | `4` |
 | `SESSION_GRACE_MS` | How long a session with no attached browser stays alive and re-attachable (`?attach=<token>`, reload resume, pop-out); `0` = strict legacy teardown on socket close | `300000` |
+| `CREDENTIAL_KEY` | Secret (≥ 32 chars, e.g. `openssl rand -base64 32`) that users' [saved sign-ons](automation.md#my-sign-on-each-users-own-saved-credential) are encrypted with. Needs `TRUSTED_USER_HEADER`; unset = feature off. Changing it makes every saved sign-on unusable until its owner saves it again | – |
 | `AUTO_SIGNON_USER` | User profile for `?auto=1` automated data-entry launches (server-held; required together with `AUTO_SIGNON_PASSWORD`, otherwise auto upgrades are refused) | – |
 | `AUTO_SIGNON_PASSWORD` | Its password — never leaves the server or crosses the WebSocket | – |
 | `DIRECTORY_URL` | Base URL of a [directory service](automation.md#directory-systems-menu--automatic-sign-on-from-your-database) microservice; menu entries + per-entry sign-on credentials (see [docs/directory-service.md](directory-service.md)). Unset = feature off | – |

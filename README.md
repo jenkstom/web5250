@@ -344,6 +344,11 @@ directly to the internet.
 - Non-display field contents (passwords) are stripped server-side before
   anything is sent to the browser — mirrors, assist controllers and the
   session recorder included: a replay cannot contain a password.
+- Users' saved sign-ons (*My sign-on*, `CREDENTIAL_KEY`) are encrypted
+  with AES-256-GCM in the SQLite file, bound to the owner's edge identity,
+  never returned by any API, and paused after one host rejection so a
+  stale password cannot lock the profile. Keep `CREDENTIAL_KEY` out of the
+  data volume and its backups.
 - `TRUSTED_USER_HEADER` names the header your edge sets after
   authenticating (session console identity, assist requesters, History).
   It is trusted, not verified — set it only when the container is

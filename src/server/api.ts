@@ -41,6 +41,11 @@
 //   POST   /api/admin/recordings/<id>/link  mint a replay link (Bearer token)
 //   DELETE /api/admin/recordings/<id>       delete a recording (Bearer token)
 //   DELETE /api/admin/replay/<token>        revoke a replay link (Bearer token)
+//   GET    /api/me/credentials              own saved sign-ons, no passwords (TRUSTED_USER_HEADER)
+//   PUT    /api/me/credentials/<system>     {user, password} save own sign-on (same header)
+//   DELETE /api/me/credentials/<system>     remove own sign-on (same header)
+//   GET    /api/admin/user-credentials      who saved which sign-on (Bearer token)
+//   DELETE /api/admin/user-credentials      {identity, systemKey} revoke (Bearer token)
 //   GET    /api/recordings/mine             own recordings (TRUSTED_USER_HEADER)
 //   POST   /api/replay/mint                 mint own replay link (same header)
 //   GET    /api/replay/<token>              one recording + its frames (token)
@@ -61,7 +66,9 @@
 // trust model) and never contain credentials. The sign-on protection PIN
 // (Settings tab) is stored hashed and never returned by any route; users
 // prove it in exchange for single-use tickets that each authorize exactly
-// one automatic sign-on.
+// one automatic sign-on. Users' own saved sign-ons (user-credentials.ts) are
+// sealed with CREDENTIAL_KEY; routes return the user profile name and state,
+// never the password, and each user only ever reaches their own rows.
 import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { TERM_TYPES } from './tn5250/constants.ts';
@@ -77,6 +84,7 @@ import type { Maintenance } from './maintenance.ts';
 import type { Recordings } from './recordings.ts';
 import type { AdminAuth } from './admin-auth.ts';
 import type { Settings } from './settings.ts';
+import { validateCredentialInput, systemKeyOf, type UserCredentials } from './user-credentials.ts';
 import { allSessions, getSessionByConsoleId } from './sessions.ts';
 
 const MAX_BODY_BYTES = 32 * 1024;
@@ -116,6 +124,8 @@ export interface ApiDeps {
   directory: Directory;
   /** Admin-managed keyboard maps (Keymaps tab). */
   keymaps: Keymaps;
+  /** Per-user saved sign-ons; null unless CREDENTIAL_KEY + TRUSTED_USER_HEADER. */
+  userCredentials: UserCredentials | null;
   /** Fires after any admin mutation that changed the systems list. */
   onSystemsChanged: () => void;
 }
@@ -138,15 +148,20 @@ export function createApiHandler(cfg: Config, systems: Systems, deps: ApiDeps): 
   /** Menu-safe projection: no credentials (proxy, printer, sign-on) anywhere.
    *  Directory hosts pass through here too; maintenance windows target stored
    *  systems by numeric id, so an in-memory directory row reports none. */
-  const publicSystem = (s: SystemRow | DirectorySystem): Record<string, unknown> => {
+  const publicSystem = (s: SystemRow | DirectorySystem, me: string | null = null): Record<string, unknown> => {
     const {
       proxyHost, proxyPort, proxyUser, proxyPass, printerDeviceName,
       directoryRef, directoryAutoSignOn, signOnUser, signOnPassword, ...pub
     } = s;
+    // The caller's own saved sign-on (ok / failed / rekey), when they have one.
+    const mySignOn = me && deps.userCredentials ? deps.userCredentials.stateOf(me, systemKeyOf(s.id)) : null;
     return {
       ...pub,
       viaProxy: Boolean(proxyHost),
-      autoSignOn: Boolean((s.directory && directoryAutoSignOn) || (signOnUser && signOnPassword)),
+      autoSignOn: Boolean(
+        (s.directory && directoryAutoSignOn) || (signOnUser && signOnPassword) || mySignOn === 'ok'
+      ),
+      mySignOn,
       maintenance: typeof s.id === 'number' ? deps.maintenance.maintenanceOf(s.id) : null
     };
   };
@@ -167,6 +182,28 @@ export function createApiHandler(cfg: Config, systems: Systems, deps: ApiDeps): 
   };
 
 
+  /** Display name for a stored credential's system key ("12" / "dir:<id>"). */
+  const systemNameOf = (key: string): string | null =>
+    systemNames().get(/^\d+$/.test(key) ? Number(key) : key) ?? null;
+
+  /**
+   * Gate for the /api/me/credentials routes: the feature must be on and the
+   * request must carry an edge identity. Answers the request itself and
+   * returns null when either is missing.
+   */
+  const ownCredentialCaller = (req: IncomingMessage, res: ServerResponse): string | null => {
+    if (!deps.userCredentials) {
+      json(res, 403, { error: 'Saved sign-ons need CREDENTIAL_KEY and TRUSTED_USER_HEADER on the gateway' });
+      return null;
+    }
+    const me = identityOf(req);
+    if (!me) {
+      json(res, 401, { error: 'no identity on this request' });
+      return null;
+    }
+    return me;
+  };
+
   const routes: Route[] = [
     {
       method: 'GET',
@@ -181,6 +218,8 @@ export function createApiHandler(cfg: Config, systems: Systems, deps: ApiDeps): 
           breakglass: cfg.adminAssistBreakglass,
           identityHeader: cfg.trustedUserHeader !== null,
           directory: deps.directory.enabled,
+          // Users can save their own sign-on per system (My sign-on).
+          userCredentials: deps.userCredentials !== null,
           // The sign-on protection PIN is armed (clients prompt before an
           // automatic sign-on; the PIN itself stays server-side).
           signOnPin: deps.settings.signOnPinSet(),
@@ -202,8 +241,10 @@ export function createApiHandler(cfg: Config, systems: Systems, deps: ApiDeps): 
       method: 'GET',
       re: /(?:^|\/)api\/systems\/?$/,
       auth: false,
-      run: ({ systems, deps, res }) =>
-        json(res, 200, { systems: [...systems.list(), ...deps.directory.list()].map(publicSystem) })
+      run: ({ systems, deps, req, res }) => {
+        const me = identityOf(req);
+        json(res, 200, { systems: [...systems.list(), ...deps.directory.list()].map((s) => publicSystem(s, me)) });
+      }
     },
     {
       method: 'GET',
@@ -359,9 +400,14 @@ export function createApiHandler(cfg: Config, systems: Systems, deps: ApiDeps): 
       method: 'DELETE',
       re: /(?:^|\/)api\/admin\/systems\/(\d+)\/?$/,
       auth: true,
-      run: ({ systems, deps, res, match }) => {
+      run: ({ systems, deps, req, res, match }) => {
         const ok = systems.remove(Number(match[1]));
-        if (ok) deps.onSystemsChanged();
+        if (ok) {
+          // The system is gone: its saved sign-ons are secrets for nothing.
+          const n = deps.userCredentials?.removeSystem(systemKeyOf(Number(match[1]))) ?? 0;
+          if (n) deps.audit.log(actor(req), 'credential.purge', `#${match[1]}`, `${n} saved sign-on(s)`);
+          deps.onSystemsChanged();
+        }
         json(res, ok ? 200 : 404, { ok: true });
       }
     },
@@ -614,7 +660,7 @@ export function createApiHandler(cfg: Config, systems: Systems, deps: ApiDeps): 
         json(res, 200, {
           ok: true,
           count: result.rows.length,
-          systems: result.rows.map(publicSystem)
+          systems: result.rows.map((s) => publicSystem(s))
         });
       }
     },
@@ -899,6 +945,104 @@ export function createApiHandler(cfg: Config, systems: Systems, deps: ApiDeps): 
         const ok = deps.recordings.revokeToken(match[1]);
         if (ok) deps.audit.log(actor(req), 'replay.revoke', match[1].slice(0, 8));
         json(res, ok ? 200 : 404, { ok: true });
+      }
+    },
+    {
+      // The caller's own saved sign-ons (no passwords), named for display.
+      method: 'GET',
+      re: /(?:^|\/)api\/me\/credentials\/?$/,
+      auth: false,
+      run: ({ res, req, deps }) => {
+        const me = ownCredentialCaller(req, res);
+        if (!me) return;
+        json(res, 200, {
+          identity: me,
+          credentials: deps.userCredentials!.listFor(me).map((c) => ({
+            systemKey: c.systemKey,
+            systemName: systemNameOf(c.systemKey),
+            user: c.user,
+            state: c.state,
+            updatedAt: c.updatedAt,
+            lastUsedAt: c.lastUsedAt,
+            failedAt: c.failedAt
+          }))
+        });
+      }
+    },
+    {
+      method: 'PUT',
+      re: /(?:^|\/)api\/me\/credentials\/(\d+|dir:[A-Za-z0-9._:-]{1,64})\/?$/,
+      auth: false,
+      run: ({ res, req, deps, systems, match, body }) => {
+        const me = ownCredentialCaller(req, res);
+        if (!me) return;
+        const key = match[1];
+        const system = /^\d+$/.test(key) ? systems.get(Number(key)) : deps.directory.get(key);
+        if (!system) {
+          json(res, 404, { error: 'no such system' });
+          return;
+        }
+        const v = validateCredentialInput(body);
+        if (!v.ok) {
+          json(res, 400, { error: v.error });
+          return;
+        }
+        const saved = deps.userCredentials!.save(me, systemKeyOf(system.id), v.user, v.password);
+        if (!saved.ok) {
+          json(res, 400, { error: saved.error });
+          return;
+        }
+        deps.audit.log(me, 'credential.save', system.name, v.user);
+        json(res, 200, { ok: true, user: v.user, state: 'ok' });
+      }
+    },
+    {
+      method: 'DELETE',
+      re: /(?:^|\/)api\/me\/credentials\/(\d+|dir:[A-Za-z0-9._:-]{1,64})\/?$/,
+      auth: false,
+      run: ({ res, req, deps, match }) => {
+        const me = ownCredentialCaller(req, res);
+        if (!me) return;
+        const ok = deps.userCredentials!.remove(me, match[1]);
+        if (ok) deps.audit.log(me, 'credential.remove', systemNameOf(match[1]) ?? match[1]);
+        json(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'nothing saved for this system' });
+      }
+    },
+    {
+      // Admin view: who saved a sign-on where (user profile + state, never
+      // the password). Revoking is the admin's only lever.
+      method: 'GET',
+      re: /(?:^|\/)api\/admin\/user-credentials\/?$/,
+      auth: true,
+      run: ({ res, deps }) => {
+        if (!deps.userCredentials) {
+          json(res, 200, { enabled: false, credentials: [] });
+          return;
+        }
+        json(res, 200, {
+          enabled: true,
+          credentials: deps.userCredentials.listAll().map((c) => ({
+            ...c,
+            systemName: systemNameOf(c.systemKey)
+          }))
+        });
+      }
+    },
+    {
+      method: 'DELETE',
+      re: /(?:^|\/)api\/admin\/user-credentials\/?$/,
+      auth: true,
+      run: ({ res, req, deps, body }) => {
+        const b = (body ?? {}) as { identity?: unknown; systemKey?: unknown };
+        const identity = String(b.identity ?? '');
+        const systemKey = String(b.systemKey ?? '');
+        if (!deps.userCredentials || !identity || !systemKey) {
+          json(res, 400, { error: 'identity and systemKey are required' });
+          return;
+        }
+        const ok = deps.userCredentials.remove(identity, systemKey);
+        if (ok) deps.audit.log(actor(req), 'credential.revoke', identity, systemNameOf(systemKey) ?? systemKey);
+        json(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'no such saved sign-on' });
       }
     },
     {

@@ -98,6 +98,50 @@ public list, never in the browser) and opening the system signs on
 with it. Empty both fields to return to the normal sign-on screen; import/
 export files carry the pair like every other setting.
 
+## My sign-on (each user's own saved credential)
+
+With `TRUSTED_USER_HEADER` (the edge identity) and `CREDENTIAL_KEY` set,
+the system menu gets a **My sign-on** button (or press `M`): a user picks a
+system, enters their own IBM i user profile and password once, and from
+then on opening that system signs *them* on — as themselves, not as a
+shared account. Rows on the menu show `· my sign-on`.
+
+- **Precedence.** A user's own saved sign-on wins over the system's stored
+  account and the directory's credential; users without one get those
+  shared accounts exactly as before.
+- **Storage.** One row per (identity, system) in the gateway's SQLite file.
+  The password is encrypted with AES-256-GCM under a key derived from
+  `CREDENTIAL_KEY`; the identity, system and user profile are bound in as
+  authenticated data, so a row copied onto another user or system cannot
+  be opened. The plaintext exists only in memory for one sign-on.
+- **Visibility.** No route returns a password. Users see their saved
+  profile name and its state; admins see who saved which profile where
+  (Settings tab → *Users' saved sign-ons*) and can revoke a row. Saves,
+  removals, revocations and rejections land in the Audit tab
+  (`credential.*`).
+- **Rejected sign-ons pause.** When the host rejects a saved sign-on (a
+  changed or expired password) the row is marked *paused* and is not used
+  again until its owner saves it — repeated automatic retries would
+  otherwise count toward the profile's `QMAXSIGN` limit and disable it.
+  The session that failed says so; later sessions fall back to the shared
+  account or the normal sign-on screen.
+- **Key changes.** Rows sealed under a previous `CREDENTIAL_KEY` are kept
+  but never used (`save again` on the menu). Deleting a system in the admin
+  editor deletes every saved sign-on for it.
+- The protection PIN below applies to saved sign-ons too.
+
+API (all scoped to the caller's edge identity):
+
+| Route | Purpose |
+| :-- | :-- |
+| `GET /api/me/credentials` | `{identity, credentials: [{systemKey, systemName, user, state, updatedAt, lastUsedAt, failedAt}]}` — `state` is `ok`, `failed` (paused) or `rekey` |
+| `PUT /api/me/credentials/{system id}` | `{user, password}` — save or replace; clears a pause |
+| `DELETE /api/me/credentials/{system id}` | remove |
+| `GET /api/admin/user-credentials` | admin (Bearer token): every row, no passwords |
+| `DELETE /api/admin/user-credentials` | admin: `{identity, systemKey}` revoke |
+
+`{system id}` is a catalog row's number or a directory host's `dir:<entry id>`.
+
 Both kinds of automatic sign-on can be gated by an optional system-wide
 **protection PIN** (admin console → Settings → *Automatic sign-on
 protection*): while it is set, users are asked for the PIN the first time a

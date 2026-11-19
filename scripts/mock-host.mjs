@@ -691,7 +691,9 @@ class HostSession {
     switch (this.state) {
       case 'signon':
         if (aid === AID_ENTER) {
-          if (this.rejectSignon) {
+          // MOCK_REJECT_PASSWORD=<pw>: reject only that password (a stale
+          // saved credential) while every other sign-on succeeds.
+          if (this.rejectSignon || (process.env.MOCK_REJECT_PASSWORD && password.trim() === process.env.MOCK_REJECT_PASSWORD)) {
             this.sendSignon('Sign on information not valid; try again.');
           } else if (!user || !password) {
             this.sendError('Sign on information not valid; try again.');

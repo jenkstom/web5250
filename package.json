@@ -43,7 +43,8 @@
     "test:keymaps": "node scripts/keymap-test.mjs",
     "test:staleattr": "node scripts/stale-attr-test.ts",
     "test:menuscale": "node scripts/menu-scale-test.mjs",
-    "test:help": "node scripts/help-test.mjs"
+    "test:help": "node scripts/help-test.mjs",
+    "test:usercreds": "node scripts/user-credentials-test.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
