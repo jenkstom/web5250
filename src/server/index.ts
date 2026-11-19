@@ -264,6 +264,25 @@ async function openSession(
       ws.close(1000, 'unknown session');
       return;
     }
+    // A session belongs to the identity that opened it. Its attach token
+    // survives in browser storage (reload resume, split-view state) across
+    // an edge sign-out, so without this check the next person to sign in on
+    // that browser would resume a host session already signed on as the
+    // previous user - including one signed on with their saved sign-on.
+    // The browser falls back to a fresh session of its own on this error.
+    if (cfg.trustedUserHeader && core.identity && core.identity !== identity) {
+      console.log(`[ws] attach refused: session of ${core.identity} requested by ${identity ?? 'no identity'}`);
+      audit.log(identity ?? 'user', 'session.attach-refused', core.devName ?? '', `owner ${core.identity}`);
+      ws.send(
+        JSON.stringify({
+          t: 'status',
+          status: 'error',
+          detail: 'This session belongs to another user.'
+        })
+      );
+      ws.close(1000, 'not your session');
+      return;
+    }
     const target = { host: core.sessionInfo.host, port: core.sessionInfo.port };
     console.log(
       `[ws] attach${identity ? ` ${identity}` : clientIp ? ` from ${clientIp}` : ''}${core.systemName ? ` [${core.systemName}]` : ''} -> ` +
