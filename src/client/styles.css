@@ -691,11 +691,21 @@ button.primary { border-color: var(--green); color: var(--green); }
 #menu-foot {
   display: flex;
   align-items: center;
-  gap: 1.4rem;
+  gap: 0.8rem;
   padding: 0.55rem 1rem 0;
   color: var(--dim);
   font-size: 0.72rem;
   user-select: none;
+}
+
+/* Footer buttons keep their labels on one line — MY SIGN-ON (the longest)
+ * used to shrink and wrap into a tall two-line box. Slimmer than the chunky
+ * panel buttons so the whole row fits beside the key legend. */
+#menu-foot button {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  padding: 0.28rem 0.6rem;
+  letter-spacing: 0.04em;
 }
 
 /* ---------------------------------------------------- pane system picker */
