@@ -143,8 +143,14 @@ export class Screen5250 {
   waitingForInput = false;
   readType: number = C.CMD_READ_MDT_FIELDS;
   masterMDT = false;
-  /** PF1..PF24: does pressing this key transmit field data? (SOH order) */
-  dataIncluded = new Array<boolean>(24).fill(true);
+  /**
+   * PF1..PF24: the host's SOH order marked this key "AID only" - pressing it
+   * replies with just the AID, carrying no field data. Default: every PF key
+   * transmits data (tn5250j's dataIncluded[] is the inverse of this and is
+   * negated at its use site; IBM i's sign-on SOH clears all 24 bits, which
+   * must leave F4 prompting - the WRKOBJ-then-F4 flow - working).
+   */
+  dataSuppressed = new Array<boolean>(24).fill(false);
 
   dirty = new Set<number>();
   structureDirty = true;

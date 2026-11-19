@@ -345,13 +345,16 @@ export class Tn5250Client {
     return [this.screen.rowOf(this.screen.cursorPos) & 0xff, this.screen.colOf(this.screen.cursorPos) & 0xff];
   }
 
-  /** PF keys only transmit data when the host's SOH order allows it. */
+  /**
+   * PF keys carry field data unless the host's SOH order marked them
+   * AID-only; Enter, Help, Print and the mouse aids always carry data.
+   */
   private dataIncludedFor(aid: number): boolean {
     if (aid >= C.AID_PF1 && aid <= C.AID_PF1 + 11) {
-      return this.screen.dataIncluded[aid - C.AID_PF1];
+      return !this.screen.dataSuppressed[aid - C.AID_PF1];
     }
     if (aid >= 0xb1 && aid <= 0xbc) {
-      return this.screen.dataIncluded[aid - 0xb1 + 12];
+      return !this.screen.dataSuppressed[aid - 0xb1 + 12];
     }
     return true;
   }
