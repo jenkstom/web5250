@@ -72,6 +72,8 @@ services:
       # requests, the console, audit and History. Only set it when the
       # container is reachable solely through the edge.
       TRUSTED_USER_HEADER: ${TRUSTED_USER_HEADER:-}
+      # Per-user saved sign-ons ("My sign-on"); needs TRUSTED_USER_HEADER.
+      CREDENTIAL_KEY: ${CREDENTIAL_KEY:-}
       # Remote assist leases and consent; break-glass is audited, default off.
       ASSIST_ENABLED: ${ASSIST_ENABLED:-}
       ASSIST_MAX_MS: ${ASSIST_MAX_MS:-}
