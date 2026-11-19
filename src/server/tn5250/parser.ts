@@ -543,11 +543,19 @@ export class Parser5250 {
   }
 
   /**
-   * SOH order - S/36 EE support; carries error line + PF data-included bits.
+   * SOH order - S/36 EE support; carries error line + PF "AID only" bits.
    * Live hosts send length words beyond the classic 1..7 (16 observed on
    * IBM i message screens); the length counts the bytes that follow it.
    * Bytes beyond the seventh are reserved and consumed verbatim - failing
    * to consume them desyncs the whole write.
+   *
+   * Bytes 5..7 carry one bit per PF key (PF1-8, PF9-16, PF17-24). A SET bit
+   * marks the key AID-only: the key replies with cursor + AID and no field
+   * data (tn5250j processStartOfHeaderOrder + dataIncluded(), which negates
+   * at the use site). Unset bits and an absent SOH both leave every PF key
+   * transmitting data - IBM i's sign-on SOH sends all-zero flags, and F4
+   * prompting (type a command, press F4, get the prompt screen) must keep
+   * working after it.
    */
   private processStartOfHeader(): void {
     const len = this.next();
@@ -561,7 +569,7 @@ export class Parser5250 {
     this.screen.clearFormatTable();
     if (len <= 3) return;
     this.screen.errorLineRow = this.next();
-    const d = this.screen.dataIncluded;
+    const d = this.screen.dataSuppressed;
     for (let i = 5; i <= len; i++) {
       if (!this.hasNext()) return;
       const b = this.next();
