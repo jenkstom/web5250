@@ -60,10 +60,16 @@ export interface SessionQuery {
   /**
    * Per-system sign-on credential: either fetched from the directory service
    * at upgrade time (`source: 'directory'`) or the system row's stored pair
-   * from the admin editor (`source: 'system'`). Never from the URL; held in
-   * memory only for the sign-on automation.
+   * from the admin editor (`source: 'system'`), or the user's own saved
+   * sign-on (`source: 'user'`). Never from the URL; held in memory only for
+   * the sign-on automation. `onRejected` fires when the host refuses it.
    */
-  signOnCredentials?: { user: string; password: string; source?: 'directory' | 'system' };
+  signOnCredentials?: {
+    user: string;
+    password: string;
+    source?: 'directory' | 'system' | 'user';
+    onRejected?: () => void;
+  };
   /**
    * Single-use ticket from POST /api/signon-ticket (?signonticket=<hex>):
    * the user's proof of the sign-on protection PIN, when the admin set one.
@@ -286,6 +292,14 @@ export class HostSession {
         },
         {
           onEnd: (reason, detail) => {
+            if (reason === 'signon-failed') {
+              query.signOnCredentials?.onRejected?.();
+              if (query.signOnCredentials?.source === 'user') {
+                detail =
+                  'the host rejected your saved sign-on. It has been paused so it cannot lock your profile - ' +
+                  'update it with My sign-on on the system menu';
+              }
+            }
             for (const f of this.frontends) f.sendAuto('ended', reason, detail);
             this.destroy();
           },

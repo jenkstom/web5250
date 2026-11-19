@@ -65,6 +65,10 @@ npm run test:console    # session console: identity stamping, sign-on
                         #   capture, signal banners, assist consent/lease/
                         #   revoke, maintenance windows + drain, recording
                         #   + replay tokens + history, audit trail
+npm run test:usercreds  # My sign-on: per-identity isolation, own sign-on
+                        #   beats the shared account, rejected -> paused
+                        #   (no retry), no cleartext in SQLite, admin
+                        #   revoke + purge on system delete, menu dialog
 npm run test:mousegui   # IBM_I_MOUSE_GUI: query reply claims the pointer,
                         #   host-programmed right-click opens the host menu
                         #   (save-image dialect, pick flow), Shift+right-
