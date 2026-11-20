@@ -11,7 +11,7 @@
     "gen:ebcdic": "node scripts/gen-ebcdic.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
     "build:client": "vite build",
-    "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/server.js --sourcemap --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "build:server": "node scripts/build-server.mjs",
     "build:mock": "esbuild scripts/mock-host.mjs --bundle --platform=node --format=esm --target=node20 --outfile=dist/mock-host.mjs",
     "build": "npm run build:client && npm run build:server && npm run build:mock",
     "start": "node dist/server.js",

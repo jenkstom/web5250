@@ -67,6 +67,8 @@ interface Meta {
   signOnPin?: boolean;
   /** Users can save their own per-system sign-on (CREDENTIAL_KEY set). */
   userCredentials?: boolean;
+  /** The running gateway's version (package.json), shown beside the subtitle. */
+  version?: string;
   termTypes: string[];
   codePages: string[];
   defaults: { port: number; ssl: boolean; termType: string; codePage: string; devPrefix: string };
@@ -190,6 +192,7 @@ export async function showMenu(callback: (s: MenuSystem) => void): Promise<void>
   }
   meta ??= await loadMeta();
   $('menu-mysignon-btn').classList.toggle('hidden', meta?.userCredentials !== true);
+  $('menu-version').textContent = meta?.version ? `v${meta.version}` : '';
   try {
     systems = await fetchSystems();
     $('menu-error').classList.add('hidden');

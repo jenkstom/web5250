@@ -87,6 +87,11 @@ import type { Settings } from './settings.ts';
 import { validateCredentialInput, systemKeyOf, type UserCredentials } from './user-credentials.ts';
 import { allSessions, getSessionByConsoleId } from './sessions.ts';
 
+/** App version, injected by the esbuild build from package.json. 'dev' when
+ * the TypeScript runs unpackaged (npm run dev:server, tests). */
+declare const __APP_VERSION__: string | undefined;
+const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
+
 const MAX_BODY_BYTES = 32 * 1024;
 /** Import uploads carry every system row; 512 KB is ~1000 of them. */
 const MAX_IMPORT_BYTES = 512 * 1024;
@@ -211,6 +216,9 @@ export function createApiHandler(cfg: Config, systems: Systems, deps: ApiDeps): 
       auth: false,
       run: ({ res, deps }) => {
         json(res, 200, {
+          // The running gateway's version (package.json at image build time);
+          // the menu shows it beside its subtitle.
+          version: APP_VERSION,
           adminEnabled: cfg.adminPin !== null,
           allowCustomHost: cfg.allowCustomHost,
           showDiagButton: cfg.showDiagButton,
