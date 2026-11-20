@@ -14,7 +14,7 @@
 | `Insert` | Insert / overwrite toggle |
 | `Delete` | Delete character (shift field left) |
 | `Backspace` | Cursor left (authentic non-destructive 5250 backspace) |
-| `Home` / `End` | Home field / end of field |
+| `Home` / `End` | Home field / end of text (one past the last non-blank; the field's last cell when it is full) |
 | `PageUp` / `PageDown` | Roll Up / Roll Down |
 | `Ctrl+R` or `Alt+R` | Reset (clears `X II` keyboard errors) |
 | `Alt+H` / `Alt+P` | Help / host print |

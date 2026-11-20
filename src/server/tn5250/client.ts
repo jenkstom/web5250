@@ -571,7 +571,7 @@ export class Tn5250Client {
         s.home();
         return null;
       case 'end':
-        s.endOfField();
+        s.endOfText();
         return null;
       case 'char': {
         if (!ch) return 'nochar';

@@ -1063,10 +1063,20 @@ export class Screen5250 {
     this.cursorPos = this.homePos;
   }
 
-  endOfField(): void {
+  /**
+   * END key: move to one position past the last non-blank character in the
+   * field — the end of the *text*, not the end of the field (mirrors
+   * tn5250j endOfField with posSpace=true). A completely filled field goes
+   * to its last data cell; an all-blank field leaves the cursor alone (the
+   * end-of-nothing case tn5250j treats as start+1, IBM as no move).
+   */
+  endOfText(): void {
     const f = this.currentField();
     if (!f) return;
-    this.cursorPos = f.endPos;
+    let end = f.endPos;
+    while (end > f.dataStart && (this.chars[end] === ' ' || this.chars[end] === '\u0000')) end--;
+    if (this.chars[end] === ' ' || this.chars[end] === '\u0000') return; // all blank
+    this.cursorPos = end === f.endPos ? f.endPos : end + 1;
   }
 
   // ------------------------------------------------------ read response body
