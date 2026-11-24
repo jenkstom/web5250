@@ -38,6 +38,8 @@ Build + verify (Node ≥ 22.13 for `node:sqlite`):
 ```bash
 npm run build           # vite (SPA) + esbuild (server, mock) -> dist/
 npm run smoke           # end-to-end: mock host + gateway + WS client
+npm run test:systems    # systems catalog: the host-assigned-device switch
+                        #   (store round trip, export/import, older catalogs)
 npm run test:real       # regression: real-IBM-i SF-order dialect (no FFW bytes,
                         #   WCC0 lock bits, attr-only Start-of-Field orders)
 node scripts/mock-host.mjs &   # visual/mobile tests drive real Chromium

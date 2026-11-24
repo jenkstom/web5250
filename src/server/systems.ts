@@ -22,6 +22,13 @@ export interface SystemRow {
   termType: string;
   codePage: string;
   devPrefix: string | null;
+  /**
+   * Sessions request no device name and take the display the host assigns
+   * (RFC 2877 session-specific device). For hosts that answer the telnet
+   * negotiation but never send a screen to a client-named session; it
+   * overrides both the device prefix and the browser's saved display name.
+   */
+  noDeviceName: boolean;
   /** SOCKS5 proxy the host TCP connection is tunneled through; null = direct. */
   proxyHost: string | null;
   proxyPort: number | null;
@@ -121,6 +128,8 @@ export function validateSystemInput(raw: unknown, cfg: Config): ValidationResult
   if (devPrefixRaw && !PREFIX_RE.test(devPrefixRaw)) {
     return { ok: false, error: 'Device prefix may only contain A-Z 0-9 # $ @ _ (max 10 chars)' };
   }
+  const noDeviceName =
+    r.noDeviceName === true || r.noDeviceName === 'true' || r.noDeviceName === 1 || r.noDeviceName === '1';
 
   const proxyHost = str(r.proxyHost, 253);
   if (proxyHost && !HOST_RE.test(proxyHost)) {
@@ -191,6 +200,7 @@ export function validateSystemInput(raw: unknown, cfg: Config): ValidationResult
       termType: termType.toUpperCase(),
       codePage,
       devPrefix: devPrefixRaw ? devPrefixRaw.toUpperCase() : null,
+      noDeviceName,
       proxyHost: proxyHost || null,
       proxyPort,
       proxyUser: proxyUser || null,
@@ -216,6 +226,7 @@ interface Row {
   term_type: string;
   code_page: string;
   dev_prefix: string | null;
+  no_device_name: number;
   proxy_host: string | null;
   proxy_port: number | null;
   proxy_user: string | null;
@@ -243,6 +254,7 @@ const mapRow = (r: Row): SystemRow => ({
   termType: r.term_type,
   codePage: r.code_page,
   devPrefix: r.dev_prefix ?? null,
+  noDeviceName: Number(r.no_device_name ?? 0) !== 0,
   proxyHost: r.proxy_host ?? null,
   proxyPort: r.proxy_port === null || r.proxy_port === undefined ? null : Number(r.proxy_port),
   proxyUser: r.proxy_user ?? null,
@@ -314,6 +326,7 @@ export class Systems {
         term_type   TEXT NOT NULL,
         code_page   TEXT NOT NULL,
         dev_prefix  TEXT,
+        no_device_name      INTEGER NOT NULL DEFAULT 0,
         proxy_host  TEXT,
         proxy_port  INTEGER,
         proxy_user  TEXT,
@@ -358,6 +371,9 @@ export class Systems {
     // Databases from before custom keymaps: sessions follow the gateway
     // default keymap (null), exactly the pre-feature behavior.
     addColumn('keymap_id', 'INTEGER');
+    // Databases from before host-assigned devices: sessions keep requesting
+    // a device name exactly as they did.
+    addColumn('no_device_name', 'INTEGER NOT NULL DEFAULT 0');
     // Legacy from the era when directory hosts were materialized into this
     // table: they are in-memory now, so any surviving rows are stale copies
     // that would linger on the menu forever. The index is left in place (a
@@ -417,7 +433,7 @@ export class Systems {
     this.db
       .prepare(
         `UPDATE systems SET name = ?, description = ?, host = ?, port = ?, ssl = ?,
-         term_type = ?, code_page = ?, dev_prefix = ?,
+         term_type = ?, code_page = ?, dev_prefix = ?, no_device_name = ?,
          proxy_host = ?, proxy_port = ?, proxy_user = ?, proxy_pass = ?,
          printer_enabled = ?, printer_device_name = ?, printer_mode = ?,
          recording = ?, sign_on_user = ?, sign_on_password = ?, keymap_id = ?,
@@ -432,6 +448,7 @@ export class Systems {
         input.termType,
         input.codePage,
         input.devPrefix,
+        input.noDeviceName ? 1 : 0,
         input.proxyHost,
         input.proxyPort,
         input.proxyUser,
@@ -477,11 +494,11 @@ export class Systems {
     try {
       this.db.exec('DELETE FROM systems');
       const stmt = this.db.prepare(
-        `INSERT INTO systems (name, description, host, port, ssl, term_type, code_page, dev_prefix,
+        `INSERT INTO systems (name, description, host, port, ssl, term_type, code_page, dev_prefix, no_device_name,
          proxy_host, proxy_port, proxy_user, proxy_pass,
          printer_enabled, printer_device_name, printer_mode, recording,
          sign_on_user, sign_on_password, keymap_id, position)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       inputs.forEach((input, i) =>
         stmt.run(
@@ -493,6 +510,7 @@ export class Systems {
           input.termType,
           input.codePage,
           input.devPrefix,
+          input.noDeviceName ? 1 : 0,
           input.proxyHost,
           input.proxyPort,
           input.proxyUser,
@@ -534,11 +552,11 @@ export class Systems {
     };
     const res = this.db
       .prepare(
-        `INSERT INTO systems (name, description, host, port, ssl, term_type, code_page, dev_prefix,
+        `INSERT INTO systems (name, description, host, port, ssl, term_type, code_page, dev_prefix, no_device_name,
          proxy_host, proxy_port, proxy_user, proxy_pass,
          printer_enabled, printer_device_name, printer_mode, recording,
          sign_on_user, sign_on_password, keymap_id, position)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         input.name,
@@ -549,6 +567,7 @@ export class Systems {
         input.termType,
         input.codePage,
         input.devPrefix,
+        input.noDeviceName ? 1 : 0,
         input.proxyHost,
         input.proxyPort,
         input.proxyUser,

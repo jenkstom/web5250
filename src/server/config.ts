@@ -137,6 +137,8 @@ export interface DirectoryTemplate {
   termType: string;
   codePage: string;
   devPrefix: string | null;
+  /** Sessions request no device name: the host assigns the display. */
+  noDeviceName: boolean;
   proxyHost: string | null;
   proxyPort: number | null;
   proxyUser: string | null;
@@ -318,7 +320,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       printerEnabled: bool(env.DIRECTORY_TEMPLATE_PRINTER_ENABLED, false),
       printerDeviceName: env.DIRECTORY_TEMPLATE_PRINTER_DEVNAME?.trim().toUpperCase() || null,
       printerMode: env.DIRECTORY_TEMPLATE_PRINTER_MODE === 'raw' ? 'raw' : 'text',
-      recording: bool(env.DIRECTORY_TEMPLATE_RECORDING, false)
+      recording: bool(env.DIRECTORY_TEMPLATE_RECORDING, false),
+      noDeviceName: bool(env.DIRECTORY_TEMPLATE_NO_DEV_NAME, false)
     }
   };
 }

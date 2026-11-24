@@ -338,6 +338,7 @@ function sameRow(a: DirectorySystem, b: DirectorySystem): boolean {
     a.termType === b.termType &&
     a.codePage === b.codePage &&
     a.devPrefix === b.devPrefix &&
+    a.noDeviceName === b.noDeviceName &&
     a.proxyHost === b.proxyHost &&
     a.proxyPort === b.proxyPort &&
     a.proxyUser === b.proxyUser &&
@@ -375,6 +376,7 @@ export function materialize(entry: DirectoryEntry, cfg: Config): SystemInput | n
       termType: t.termType,
       codePage: t.codePage,
       devPrefix: t.devPrefix ?? '',
+      noDeviceName: t.noDeviceName,
       proxyHost: t.proxyHost ?? '',
       proxyPort: t.proxyPort,
       proxyUser: t.proxyUser ?? '',

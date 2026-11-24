@@ -216,8 +216,13 @@ export class HostSession {
     // Requested display names (and even random ones) are made unique across
     // live sessions: a taken name gets a numeric suffix (TOM -> TOM1). The
     // lease is held until the core is destroyed - a detached session keeps
-    // its device so the re-attach lands on the same host device.
-    const requested = makeDeviceName(system?.devPrefix ?? cfg.devPrefix, query.devName);
+    // its device so the re-attach lands on the same host device. A system
+    // can opt out of naming altogether (noDeviceName): hosts that never
+    // complete a client-named session get the display the host assigns,
+    // whatever the prefix or the browser's saved display name says.
+    const requested = system?.noDeviceName
+      ? null
+      : makeDeviceName(system?.devPrefix ?? cfg.devPrefix, query.devName);
     this.devName = devices.allocate(requested);
     if (requested && this.devName && requested !== this.devName) {
       console.log(`[ws] display name ${requested} in use, using ${this.devName}`);
