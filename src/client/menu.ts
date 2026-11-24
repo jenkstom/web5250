@@ -23,6 +23,8 @@ export interface MenuSystem {
   termType: string;
   codePage: string;
   devPrefix: string | null;
+  /** True: sessions request no device name; the host assigns the display. */
+  noDeviceName?: boolean;
   /** True on the public list: this system connects through a SOCKS5 proxy. */
   viaProxy?: boolean;
   /** True on the public list: the gateway opens a printer session for this
@@ -984,7 +986,7 @@ async function refreshAdminList(): Promise<void> {
       `${s.host}:${s.port}${s.ssl ? ' · TLS' : ''} · ${s.termType} · ${s.codePage}` +
       (s.viaProxy || s.proxyHost ? ' · SOCKS5' : '') +
       (s.printerEnabled || s.printerDeviceName ? ' · printer' : '') +
-      (s.devPrefix ? ` · ${s.devPrefix}` : '') +
+      (s.noDeviceName ? ' · host-assigned device' : s.devPrefix ? ` · ${s.devPrefix}` : '') +
       (s.signOnUser || s.autoSignOn ? ' · auto sign-on' : '');
     nm.append(b, small);
 
@@ -1681,6 +1683,7 @@ function fillForm(s: AdminSystem | null): void {
   $<HTMLInputElement>('f-port').value = String(s?.port ?? d?.port ?? 23);
   $<HTMLInputElement>('f-ssl').checked = s ? s.ssl : (d?.ssl ?? false);
   $<HTMLInputElement>('f-prefix').value = s?.devPrefix ?? d?.devPrefix ?? '';
+  $<HTMLInputElement>('f-nodevname').checked = Boolean(s?.noDeviceName);
   termSel.value = s?.termType ?? d?.termType ?? 'IBM-3477-FC';
   cpSel.value = s?.codePage ?? d?.codePage ?? 'cp037';
   // Proxy fields exist only on the admin (authenticated) copy of the row;
@@ -1723,6 +1726,7 @@ function formPayload(): Record<string, unknown> {
     termType: $<HTMLSelectElement>('f-term').value,
     codePage: $<HTMLSelectElement>('f-cp').value,
     devPrefix: $<HTMLInputElement>('f-prefix').value,
+    noDeviceName: $<HTMLInputElement>('f-nodevname').checked,
     proxyHost: $<HTMLInputElement>('f-proxyhost').value,
     proxyPort: $<HTMLInputElement>('f-proxyport').value,
     proxyUser: $<HTMLInputElement>('f-proxyuser').value,

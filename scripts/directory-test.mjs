@@ -254,6 +254,24 @@ async function openSession(url) {
   return { sock, term, closed };
 }
 
+/** Like openSession, but also captures the session's hello message. */
+async function openSessionWithHello(url) {
+  const sock = new WebSocket(url);
+  const term = new Term();
+  let hello = null;
+  sock.addEventListener('message', (ev) => {
+    const msg = JSON.parse(String(ev.data));
+    if (msg.t === 'hello') hello = msg;
+    term.apply(msg);
+  });
+  await new Promise((resolve, reject) => {
+    sock.addEventListener('open', resolve);
+    sock.addEventListener('error', reject);
+  });
+  for (let i = 0; i < 50 && !hello; i++) await sleep(60);
+  return { sock, term, hello };
+}
+
 // ------------------------------------------------------------ gateway helpers
 const api = (name, opts = {}) => {
   const headers = { accept: 'application/json' };
@@ -571,8 +589,10 @@ async function main() {
         IBM_I_PROXY_HOST: '127.0.0.1',
         IBM_I_PROXY_PORT: String(SOCKS_PORT),
         IBM_I_PROXY_USER: PROXY_USER,
-        IBM_I_PROXY_PASSWORD: PROXY_PASS
-        // deliberately no DIRECTORY_TEMPLATE_PROXY_*: the IBM_I proxy applies
+        IBM_I_PROXY_PASSWORD: PROXY_PASS,
+        // deliberately no DIRECTORY_TEMPLATE_PROXY_*: the IBM I proxy applies.
+        // The hosts also opt out of device naming (section 9b).
+        DIRECTORY_TEMPLATE_NO_DEV_NAME: 'true'
       }
     })
   );
@@ -600,6 +620,25 @@ async function main() {
     JSON.stringify(socks.stats)
   );
   s9.sock.close();
+  await sleep(300);
+
+  // ------------------------------------- 9b. host-assigned devices (template)
+  // The template can opt directory hosts out of device naming: sessions then
+  // request no device name, whatever the prefix or ?devname= says.
+  console.log('\n9b. DIRECTORY_TEMPLATE_NO_DEV_NAME: directory hosts request no device name');
+  check(
+    'directory rows carry the switch',
+    pxDir.length === 2 && pxDir.every((s) => s.noDeviceName === true),
+    JSON.stringify(pxDir.map((s) => [s.name, s.noDeviceName]))
+  );
+  const namedDir = await openSessionWithHello(`ws://127.0.0.1:${PROXY_PORT}/ws?system=${pxDir[0].id}&devname=TESTDEV`);
+  check('?devname= is not requested: the hello names no device', namedDir.hello?.devName === null, JSON.stringify(namedDir.hello));
+  check(
+    'the session still opens',
+    await waitFor(namedDir.term, (t) => t.text().includes('IBM i Main Menu'), 10000),
+    namedDir.term.text().slice(0, 300)
+  );
+  namedDir.sock.close();
   await sleep(300);
 
   console.log(`\n${failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECK(S) FAILED'}`);

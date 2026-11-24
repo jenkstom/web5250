@@ -114,6 +114,7 @@ substitutes the entry's label and `{host}` its address.
 | `DIRECTORY_TEMPLATE_TERM_TYPE` | `IBM-3477-FC` | 5250 device model |
 | `DIRECTORY_TEMPLATE_CODEPAGE` | `cp037` | EBCDIC code page |
 | `DIRECTORY_TEMPLATE_DEV_PREFIX` | – | Device-name prefix for sessions on these systems |
+| `DIRECTORY_TEMPLATE_NO_DEV_NAME` | `false` | `true` = sessions request no device name and take the display the host assigns (for hosts that never complete a client-named session) |
 | `DIRECTORY_TEMPLATE_PROXY_HOST` | – | **SOCKS5 proxy** every directory host is reached through. Unset = fall back to the `IBM_I_PROXY_*` proxy (the one the seed system uses), so a single-proxy deployment configures it exactly once. |
 | `DIRECTORY_TEMPLATE_PROXY_PORT` | `1080` | …its port (ignored when the host falls back to `IBM_I_PROXY_*` — that proxy's own port applies) |
 | `DIRECTORY_TEMPLATE_PROXY_USER` | – | …its username (RFC 1929 auth; same `IBM_I_PROXY_*` fallback) |

@@ -318,6 +318,13 @@ directly to the internet.
 - **Blank screen / stuck at "Negotiating"** — check `IBM_I_HOST`/`PORT`
   reachability from the container; set `WEB5250_TRACE=1` and compare the hex
   dump with a working tn5250j session.
+- **Stuck at "Negotiating" on a host that serves IBM i's own telnet client** —
+  that host doesn't complete sessions that request a device by name, whatever
+  the name. Tick *Host-assigned device* on that system's editor form: its
+  sessions then request no device name and take the one the host assigns.
+  Not sure that is the cause? `node scripts/negotiation-probe.mjs <host> 23
+  [user:pass@]proxy:port` tries both handshakes and reports which gets a
+  screen.
 - **Garbled characters** — wrong code page; set `IBM_I_CODEPAGE` to your
   system CCSID's EBCDIC page.
 - **"Device not available"** — the host controller rejects the generated

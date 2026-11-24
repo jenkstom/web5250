@@ -29,7 +29,8 @@ field, so a filter may start with a letter.
 edit / delete / reorder systems. Edits persist to SQLite (mount the compose
 `web5250-data` volume) and apply immediately — no restart needed. Every
 system carries its own host, port, TLS flag, terminal model, code page and
-optional device prefix, can be routed through a **SOCKS5 proxy** (host,
+optional device prefix (or the *host-assigned device* switch — see below),
+can be routed through a **SOCKS5 proxy** (host,
 port, optional username/password), can keep a **printer session** up
 (enabled flag, printer device name, `text`/`raw` mode — see
 [Spool printing](printing.md)), and can have sessions
@@ -82,6 +83,16 @@ if another session already holds yours it appends a number (`TOM` →
 logs the substitution; the actual name is shown next to the connection
 state once the session opens. Leave it empty to use the configured device
 prefix with a random suffix.
+
+**Host-assigned device** (a checkbox in the system editor): some hosts
+complete a session only when the client requests *no* device name. A
+session that asks for one — any name — answers the whole telnet
+negotiation and then never sends a screen, so it sits at "Negotiating"
+until the gateway's timeout, while the same host serves IBM i's own telnet
+client straight away. With the box ticked, that
+system's sessions request no device name and take the display the host
+assigns; both the device prefix and the browser's saved `Display` name are
+ignored. Printer sessions still request their device by name.
 
 **Users' saved sign-ons** (the *Settings* tab): with
 [My sign-on](automation.md#my-sign-on-each-users-own-saved-credential)

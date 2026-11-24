@@ -312,6 +312,64 @@ async function main() {
   c.sock.close();
   await sleep(200);
 
+  // --------------------------------- 8c. host-assigned device (no DEVNAME)
+  // A system can opt out of device naming: some hosts never complete a
+  // session that asks for a device by name. Its sessions then request none,
+  // whatever the device prefix or ?devname= says.
+  console.log('\n8c. Host-assigned device (no device-name request)');
+  const seed = seeded.systems[0];
+  const putSeed = (extra) =>
+    fetch(`${http}/api/admin/systems/${sysId}`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: seed.name,
+        description: seed.description,
+        host: seed.host,
+        port: seed.port,
+        ssl: seed.ssl,
+        termType: seed.termType,
+        codePage: seed.codePage,
+        devPrefix: seed.devPrefix,
+        ...extra
+      })
+    });
+  const flagged = await (await putSeed({ noDeviceName: true })).json();
+  check('admin can switch a system to host-assigned devices', flagged.system?.noDeviceName === true, JSON.stringify(flagged));
+  const listed = (await (await fetch(`${http}/api/systems`)).json()).systems.find((s) => s.id === sysId);
+  check('the menu list carries the switch', listed?.noDeviceName === true, JSON.stringify(listed));
+
+  const openOnSeed = async (qs) => {
+    const sock = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws?system=${sysId}${qs}`);
+    const term = new Term();
+    let hello = null;
+    sock.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.t === 'hello') hello = msg;
+      term.apply(msg);
+    });
+    await new Promise((resolve, reject) => {
+      sock.addEventListener('open', resolve);
+      sock.addEventListener('error', reject);
+    });
+    return { sock, hello: () => hello, term };
+  };
+  const u1 = await openOnSeed('&devname=TESTDEV');
+  check('?devname= is not requested: the hello names no device', await waitFor(null, () => u1.hello()?.devName === null, 3000, JSON.stringify(u1.hello())));
+  check('the session still gets the sign-on screen', await waitFor(u1.term, (t) => t.text().includes('AS/400 Sign On'), 8000, u1.term.text().slice(0, 120)));
+  u1.sock.close();
+  await sleep(200);
+  const u2 = await openOnSeed('');
+  check('the device prefix is not requested either', await waitFor(null, () => u2.hello()?.devName === null, 3000, JSON.stringify(u2.hello())));
+  u2.sock.close();
+  await sleep(200);
+  const unflagged = await (await putSeed({ noDeviceName: false })).json();
+  check('switching it back restores device naming', unflagged.system?.noDeviceName === false, JSON.stringify(unflagged));
+  const n1 = await openOnSeed('&devname=TESTDEV');
+  check('?devname= is requested again', await waitFor(null, () => n1.hello()?.devName === 'TESTDEV', 3000, JSON.stringify(n1.hello())));
+  n1.sock.close();
+  await sleep(200);
+
   // ------------------------------------------------- 9. update/move/delete
   console.log('\n9. Admin edit, reorder, delete');
   const id = created.system.id;
