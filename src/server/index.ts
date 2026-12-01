@@ -14,6 +14,15 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { SpanKind, SpanStatusCode, context } from '@opentelemetry/api';
+import {
+  startTelemetry,
+  getTracer,
+  extractTraceContext,
+  traceHttpRequest,
+  registerGatewayMetrics,
+  recordSessionOpened
+} from './telemetry.ts';
 import { loadConfig } from './config.ts';
 import { HostSession, type SessionQuery, type AutoQuery } from './gateway.ts';
 import { getSession, getSessionByShare, allSessions, onSessionRegistryChange } from './sessions.ts';
@@ -29,6 +38,7 @@ import { Keymaps } from './keymaps.ts';
 import { UserCredentials, systemKeyOf } from './user-credentials.ts';
 import { createApiHandler } from './api.ts';
 
+const telemetry = startTelemetry();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(here, 'public');
 const cfg = loadConfig();
@@ -89,21 +99,23 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://internal');
   const pathname = decodeURIComponent(url.pathname);
 
-  if (api(req, res, pathname)) return;
+  traceHttpRequest(req, res, pathname, () => {
+    if (api(req, res, pathname)) return;
 
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    res.writeHead(405).end();
-    return;
-  }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405).end();
+      return;
+    }
 
-  // Health endpoint (also matches /<prefix>/healthz behind path-based rules).
-  if (pathname === '/healthz' || pathname.endsWith('/healthz')) {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok', service: 'web5250' }));
-    return;
-  }
+    // Health endpoint (also matches /<prefix>/healthz behind path-based rules).
+    if (pathname === '/healthz' || pathname.endsWith('/healthz')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok', service: 'web5250' }));
+      return;
+    }
 
-  serveStatic(pathname, res);
+    serveStatic(pathname, res);
+  });
 });
 
 /**
@@ -165,6 +177,14 @@ function serveStatic(pathname: string, res: http.ServerResponse): void {
 // ---------------------------------------------------------------- WebSocket
 const wss = new WebSocketServer({ noServer: true });
 
+registerGatewayMetrics({
+  activeSessions: () => allSessions().length,
+  wsConnections: () => wss.clients.size,
+  activePrinters: () => printers.activeCount(),
+  storedPrintJobs: () => printers.jobCount(),
+  directorySystems: () => directory.list().length
+});
+
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url ?? '/', 'http://internal');
   if (!url.pathname.endsWith('/ws')) {
@@ -183,6 +203,7 @@ server.on('upgrade', (req, socket, head) => {
         ? systems.get(query.systemId)
         : directory.get(query.systemId);
   if (query.systemId !== undefined && !system) {
+    recordSessionOpened(query.auto ? 'auto' : 'new', 'refused');
     socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
     socket.destroy();
     return;
@@ -190,20 +211,53 @@ server.on('upgrade', (req, socket, head) => {
   // Automated launches need the server-held sign-on credential; refuse before
   // any session resources are spent rather than failing mid-sign-on.
   if (query.auto && (!cfg.autoSignOnUser || !cfg.autoSignOnPassword)) {
+    recordSessionOpened('auto', 'refused');
     console.log('[ws] auto-launch rejected: AUTO_SIGNON_USER/AUTO_SIGNON_PASSWORD not configured');
     socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
     socket.destroy();
     return;
   }
+  const parentCtx = extractTraceContext(req);
   wss.handleUpgrade(req, socket, head, (ws) => {
     // Behind Pangolin, X-Forwarded-For carries the end-user identity -
     // logged so operators can correlate browser users with 5250 devices.
     const fwd = req.headers['x-forwarded-for'];
     const clientIp = Array.isArray(fwd) ? fwd[0] : fwd?.split(',')[0]?.trim();
     const identity = identityOf(req);
+    const mode: 'view' | 'attach' | 'auto' | 'new' = query.view
+      ? 'view'
+      : query.attach
+        ? 'attach'
+        : query.auto
+          ? 'auto'
+          : 'new';
+    const spanName =
+      mode === 'view' ? 'ws.session.view' : mode === 'attach' ? 'ws.session.attach' : 'ws.session.open';
     // The directory credential lookup is asynchronous: everything after the
     // upgrade runs in its own task, with a dead-socket backstop.
-    void openSession(ws, query, system, identity, clientIp ?? null).catch(() => ws.terminate());
+    context.with(parentCtx, () => {
+      void getTracer()
+        .startActiveSpan(
+          spanName,
+          { kind: SpanKind.SERVER, attributes: { 'web5250.session.mode': mode } },
+          async (span) => {
+            try {
+              const outcome = await openSession(ws, query, system, identity, clientIp ?? null, span);
+              recordSessionOpened(mode, outcome);
+            } catch (err) {
+              recordSessionOpened(mode, 'error');
+              span.recordException(err instanceof Error ? err : new Error(String(err)));
+              span.setStatus({
+                code: SpanStatusCode.ERROR,
+                message: err instanceof Error ? err.message : String(err)
+              });
+              ws.terminate();
+            } finally {
+              span.end();
+            }
+          }
+        );
+    });
   });
 });
 
@@ -216,8 +270,9 @@ async function openSession(
   query: SessionQuery,
   system: import('./systems.ts').SystemRow | import('./directory.ts').DirectorySystem | undefined,
   identity: string | null,
-  clientIp: string | null
-): Promise<void> {
+  clientIp: string | null,
+  span: import('@opentelemetry/api').Span
+): Promise<'ok' | 'refused'> {
   // ?view=<share token>: attach this socket as a read-only mirror of a
   // running session. Any number of viewers may watch at once (locally or
   // remotely - the link is just a URL to this origin); none of them can
@@ -235,14 +290,16 @@ async function openSession(
         })
       );
       ws.close(1000, 'unknown session');
-      return;
+      return 'refused';
     }
+    if (core.systemName) span.setAttribute('web5250.system.name', core.systemName);
+    if (core.devName) span.setAttribute('web5250.device.name', core.devName);
     console.log(
       `[ws] viewer${identity ? ` ${identity}` : clientIp ? ` from ${clientIp}` : ''}${core.systemName ? ` [${core.systemName}]` : ''} -> ` +
         `${core.devName ?? 'no device'} (mirror of ${core.sessionInfo.host}:${core.sessionInfo.port})`
     );
     wireSocket(ws, core.attachViewer(ws, identity));
-    return;
+    return 'ok';
   }
 
   // ?attach=<token>: bind this socket to an already-running host session
@@ -262,7 +319,7 @@ async function openSession(
         })
       );
       ws.close(1000, 'unknown session');
-      return;
+      return 'refused';
     }
     // A session belongs to the identity that opened it. Its attach token
     // survives in browser storage (reload resume, split-view state) across
@@ -281,15 +338,19 @@ async function openSession(
         })
       );
       ws.close(1000, 'not your session');
-      return;
+      return 'refused';
     }
     const target = { host: core.sessionInfo.host, port: core.sessionInfo.port };
+    if (core.systemName) span.setAttribute('web5250.system.name', core.systemName);
+    if (core.devName) span.setAttribute('web5250.device.name', core.devName);
+    span.setAttribute('web5250.host', target.host);
+    span.setAttribute('web5250.port', target.port);
     console.log(
       `[ws] attach${identity ? ` ${identity}` : clientIp ? ` from ${clientIp}` : ''}${core.systemName ? ` [${core.systemName}]` : ''} -> ` +
         `${target.host}:${target.port} (${core.devName ?? 'no device'})`
     );
     wireSocket(ws, core.attach(ws, identity));
-    return;
+    return 'ok';
   }
 
   // Maintenance windows block *new* sessions on the affected systems (an
@@ -306,7 +367,7 @@ async function openSession(
       })
     );
     ws.close(1000, 'maintenance');
-    return;
+    return 'refused';
   }
 
   // Directory system: resolve its sign-on credential right before the
@@ -377,6 +438,15 @@ async function openSession(
     recordings,
     adminAuth
   });
+  if (core.systemName) span.setAttribute('web5250.system.name', core.systemName);
+  if (core.devName) span.setAttribute('web5250.device.name', core.devName);
+  span.setAttribute('web5250.host', core.sessionInfo.host);
+  span.setAttribute('web5250.port', core.sessionInfo.port);
+  span.setAttribute('web5250.tls', core.sessionInfo.ssl);
+  span.setAttribute(
+    'web5250.signon.source',
+    signOnCredentials?.source ?? (query.auto ? 'auto' : 'manual')
+  );
   if (signOnIssue) {
     core.queueNotice(
       'warn',
@@ -390,6 +460,7 @@ async function openSession(
     );
   }
   wireSocket(ws, core.attach(ws, identity));
+  return 'ok';
 }
 
 /** Shared per-socket wiring: messages in, detach (not destroy) on close. */
@@ -516,7 +587,10 @@ server.listen(cfg.port, cfg.host, () => {
   );
 });
 
+let shuttingDown = false;
 function shutdown(): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
   clearInterval(pingInterval);
   directory.stop();
   // Tear every host session down (releases the devices on the IBM i side)
@@ -525,8 +599,10 @@ function shutdown(): void {
   printers.stopAll();
   for (const core of allSessions()) core.destroy();
   for (const ws of wss.clients) ws.terminate();
-  server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
+  server.close(() => {
+    void telemetry.shutdown(2000).finally(() => process.exit(0));
+  });
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
