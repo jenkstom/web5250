@@ -245,6 +245,16 @@ export class Printers {
     return out;
   }
 
+  /** Number of currently running gateway-owned printer sessions (telemetry). */
+  activeCount(): number {
+    return this.running.size;
+  }
+
+  /** Number of print jobs currently retained in spool storage (telemetry). */
+  jobCount(): number {
+    return this.jobs.size;
+  }
+
   /** Every stored job, newest first (metadata only - bytes stay on disk). */
   listJobs(): PrintJob[] {
     return [...this.jobs.values()].sort((a, b) => b.seq - a.seq || (a.token < b.token ? -1 : 1));

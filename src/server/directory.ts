@@ -26,6 +26,7 @@ import type { Config } from './config.ts';
 import type { SystemInput, SystemRow } from './systems.ts';
 import { validateSystemInput } from './systems.ts';
 import type { Audit } from './audit.ts';
+import { recordDirectorySync, traceHttpClientCall } from './telemetry.ts';
 
 /** One row of GET /v1/entries - everything except the credential. */
 export interface DirectoryEntry {
@@ -142,6 +143,7 @@ export class Directory {
       this.lastSyncAt = Date.now();
       this.lastError = null;
       this.lastCounts = { ...changed, total: next.size };
+      recordDirectorySync('ok');
       if (changed.added || changed.updated || changed.removed) {
         this.hooks.onSystemsChanged();
         const summary = `+${changed.added} ~${changed.updated} -${changed.removed} of ${next.size}`;
@@ -157,6 +159,7 @@ export class Directory {
       const detail = String((e as Error).message ?? e);
       this.lastSyncAt = Date.now();
       this.lastError = detail;
+      recordDirectorySync('error');
       const removed = this.rows.size;
       this.rows = new Map();
       this.lastCounts = { added: 0, updated: 0, removed, total: 0 };
@@ -180,7 +183,10 @@ export class Directory {
    * and server errors throw - the caller decides how to surface them.
    */
   async credentials(ref: string): Promise<DirectoryCredentials | null> {
-    const body = await this.getJson(`/v1/entries/${encodeURIComponent(ref)}/credentials`);
+    const body = await this.getJson(
+      `/v1/entries/${encodeURIComponent(ref)}/credentials`,
+      '/v1/entries/:id/credentials'
+    );
     if (body === null) return null;
     const username = String((body as { username?: unknown })?.username ?? '').trim();
     const password = String((body as { password?: unknown })?.password ?? '');
@@ -209,64 +215,67 @@ export class Directory {
   }
 
   /** GET one JSON document from the directory service (null on 404/204). */
-  private async getJson(path: string): Promise<unknown | null> {
+  private async getJson(path: string, routeLabel: string = path): Promise<unknown | null> {
     const base = this.cfg.directoryUrl!;
     const url = new URL(path, base.endsWith('/') ? base : `${base}/`);
-    return new Promise((resolve, reject) => {
-      const mod = url.protocol === 'https:' ? https : http;
-      const req = mod.request(
-        url,
-        {
-          method: 'GET',
-          timeout: this.cfg.directoryTimeoutMs,
-          headers: {
-            accept: 'application/json',
-            ...(this.cfg.directoryToken ? { authorization: `Bearer ${this.cfg.directoryToken}` } : {})
+    return traceHttpClientCall<unknown | null>(`GET ${routeLabel}`, url, routeLabel, (_span, traceHeaders) =>
+      new Promise((resolve, reject) => {
+        const mod = url.protocol === 'https:' ? https : http;
+        const req = mod.request(
+          url,
+          {
+            method: 'GET',
+            timeout: this.cfg.directoryTimeoutMs,
+            headers: {
+              ...traceHeaders,
+              accept: 'application/json',
+              ...(this.cfg.directoryToken ? { authorization: `Bearer ${this.cfg.directoryToken}` } : {})
+            },
+            ...(url.protocol === 'https:' && !this.cfg.directoryTlsRejectUnauthorized
+              ? { rejectUnauthorized: false }
+              : {})
           },
-          ...(url.protocol === 'https:' && !this.cfg.directoryTlsRejectUnauthorized
-            ? { rejectUnauthorized: false }
-            : {})
-        },
-        (res) => {
-          const status = res.statusCode ?? 0;
-          if (status === 404 || status === 204) {
-            res.resume();
-            resolve(null);
-            return;
-          }
-          if (status !== 200) {
-            res.resume();
-            reject(new Error(`HTTP ${status} from the directory service`));
-            return;
-          }
-          const chunks: Buffer[] = [];
-          let size = 0;
-          res.on('data', (c: Buffer) => {
-            size += c.length;
-            if (size > 4 * 1024 * 1024) {
-              req.destroy();
-              reject(new Error('directory response too large'));
+          (res) => {
+            const status = res.statusCode ?? 0;
+            if (status === 404 || status === 204) {
+              res.resume();
+              resolve({ result: null, statusCode: status });
               return;
             }
-            chunks.push(c);
-          });
-          res.on('end', () => {
-            try {
-              resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-            } catch {
-              reject(new Error('directory response is not valid JSON'));
+            if (status !== 200) {
+              res.resume();
+              reject(new Error(`HTTP ${status} from the directory service`));
+              return;
             }
-          });
-          res.on('error', (e) => reject(e));
-        }
-      );
-      req.on('timeout', () => {
-        req.destroy();
-        reject(new Error(`directory request timed out (${this.cfg.directoryTimeoutMs} ms)`));
-      });
-      req.on('error', (e) => reject(e));
-      req.end();
-    });
+            const chunks: Buffer[] = [];
+            let size = 0;
+            res.on('data', (c: Buffer) => {
+              size += c.length;
+              if (size > 4 * 1024 * 1024) {
+                req.destroy();
+                reject(new Error('directory response too large'));
+                return;
+              }
+              chunks.push(c);
+            });
+            res.on('end', () => {
+              try {
+                resolve({ result: JSON.parse(Buffer.concat(chunks).toString('utf8')), statusCode: status });
+              } catch {
+                reject(new Error('directory response is not valid JSON'));
+              }
+            });
+            res.on('error', (e) => reject(e));
+          }
+        );
+        req.on('timeout', () => {
+          req.destroy();
+          reject(new Error(`directory request timed out (${this.cfg.directoryTimeoutMs} ms)`));
+        });
+        req.on('error', (e) => reject(e));
+        req.end();
+      })
+    );
   }
 }
 

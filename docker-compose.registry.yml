@@ -126,6 +126,14 @@ services:
       WS_PING_INTERVAL_MS: ${WS_PING_INTERVAL_MS:-}
       WS_PING_MAX_MISSES: ${WS_PING_MAX_MISSES:-}
       SESSION_GRACE_MS: ${SESSION_GRACE_MS:-}
+      # OpenTelemetry -> OpenObserve (traces, metrics, logs over OTLP/HTTP protobuf).
+      # Unset AOS_* vars report "undefined"; leave OTEL_EXPORTER_OTLP_HEADERS
+      # unset locally so nothing from a developer's machine reaches OpenObserve.
+      AOS_CUSTOMER: ${AOS_CUSTOMER:-}
+      AOS_INSTANCE: ${AOS_INSTANCE:-}
+      AOS_ENVIRONMENT: ${AOS_ENVIRONMENT:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       # SQLite system catalog; the named volume persists admin edits.
       WEB5250_DB: /data/web5250.db
     ports:

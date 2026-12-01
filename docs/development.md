@@ -31,13 +31,17 @@ npm run dev:client      # Vite dev server on :5173, proxies /ws to :8080
 ```
 
 Local runs keep the SQLite catalog in `./data/web5250.db` (git-ignored) —
-override with `WEB5250_DB`. Set `ADMIN_PIN` to try the admin editor.
+override with `WEB5250_DB`. Set `ADMIN_PIN` to try the admin editor. Leave
+`OTEL_EXPORTER_OTLP_HEADERS` unset locally so OpenObserve rejects unauthenticated
+exports and nothing from your machine reaches it.
 
 Build + verify (Node ≥ 22.13 for `node:sqlite`):
 
 ```bash
 npm run build           # vite (SPA) + esbuild (server, mock) -> dist/
 npm run smoke           # end-to-end: mock host + gateway + WS client
+npm run test:telemetry  # OpenTelemetry: resource attributes ('undefined' defaults),
+                        #   redaction, OTLP/HTTP protobuf export, 401 resilience
 npm run test:systems    # systems catalog: the host-assigned-device switch
                         #   (store round trip, export/import, older catalogs)
 npm run test:real       # regression: real-IBM-i SF-order dialect (no FFW bytes,

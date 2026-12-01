@@ -47,10 +47,22 @@
     "test:systems": "node scripts/systems-test.ts",
     "test:menuscale": "node scripts/menu-scale-test.mjs",
     "test:help": "node scripts/help-test.mjs",
-    "test:usercreds": "node scripts/user-credentials-test.mjs"
+    "test:usercreds": "node scripts/user-credentials-test.mjs",
+    "test:telemetry": "node scripts/telemetry-test.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/context-async-hooks": "^3.1.1",
+    "@opentelemetry/core": "^3.1.1",
+    "@opentelemetry/exporter-logs-otlp-proto": "^0.301.2",
+    "@opentelemetry/exporter-metrics-otlp-proto": "^0.301.2",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.301.2",
+    "@opentelemetry/resources": "^3.1.1",
+    "@opentelemetry/sdk-logs": "^3.1.1",
+    "@opentelemetry/sdk-metrics": "^3.1.1",
+    "@opentelemetry/sdk-trace": "^3.1.1",
+    "@opentelemetry/semantic-conventions": "^1.45.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {

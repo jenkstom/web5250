@@ -60,6 +60,12 @@ for a commented template and `docker-compose.yml` for the full wiring:
 | `IBM_I_TRACE_CONSOLE` | Mirror the per-session 5250 protocol trace (negotiation bytes, first records' hex, field maps) into the container log; `false` keeps the trace in memory for the Diag button only | `true` |
 | `IBM_I_TRACE_RECORDS` | Cap on how many inbound records each session's Diag trace captures | `200` (clamped 8–5000) |
 | `WEB5250_TRACE` | `1` dumps raw TN5250 hex traffic to the log (debugging) | – |
+| `AOS_CUSTOMER` | OpenTelemetry resource attribute `aos.customer` (trimmed and lowercased); missing or blank reports `undefined` | `undefined` |
+| `AOS_INSTANCE` | OpenTelemetry resource attribute `aos.instance` (trimmed and lowercased); missing or blank reports `undefined` | `undefined` |
+| `AOS_ENVIRONMENT` | OpenTelemetry resource attribute `deployment.environment.name` (`dev`, `staging`, `prod`; trimmed and lowercased); missing or blank reports `undefined` | `undefined` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base OTLP/HTTP protobuf endpoint for traces, metrics and logs (`/v1/traces`, `/v1/metrics`, `/v1/logs` are appended) | `https://observe.aos.bz/api/default` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | OTLP ingestion headers (e.g. `Authorization=Basic <credential>` from Infisical in deployed stacks). Leave unset on a developer's machine so local runs are rejected by OpenObserve | – |
+| `OTEL_SDK_DISABLED` | OpenTelemetry SDK's standard switch: `true` turns all telemetry export off. For special local runs only; never set it in a deployed stack | – |
 
 Each browser session gets its own 5250 device. Device names are generated as
 `<prefix><random>`; if the name collides, the gateway automatically retries

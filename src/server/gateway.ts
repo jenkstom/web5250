@@ -40,6 +40,7 @@ import { newSessionToken, registerSession, removeSession } from './sessions.ts';
 import type { Audit } from './audit.ts';
 import type { Recordings, Recorder } from './recordings.ts';
 import type { AdminAuth } from './admin-auth.ts';
+import { recordSessionClosed } from './telemetry.ts';
 
 export interface SessionQuery {
   host?: string;
@@ -455,6 +456,7 @@ export class HostSession {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    recordSessionClosed(this.lastStatus);
     this.cancelGrace();
     if (this.broadcastTimer) {
       clearTimeout(this.broadcastTimer);

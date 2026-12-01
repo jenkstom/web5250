@@ -360,6 +360,13 @@ directly to the internet.
   authenticating (session console identity, assist requesters, History).
   It is trusted, not verified — set it only when the container is
   reachable solely through the edge, never with a directly exposed port.
+- Traces, metrics and logs go to OpenObserve through OpenTelemetry
+  ([Configuration](docs/configuration.md)). The ingestion credential
+  `OTEL_EXPORTER_OTLP_HEADERS` is a secret: deployed stacks get it from
+  Infisical, never from a file. Without it OpenObserve refuses the export, so
+  nothing from a local run is stored. `AOS_CUSTOMER`, `AOS_INSTANCE` and
+  `AOS_ENVIRONMENT` tag every signal (unset reports `undefined`); request
+  tokens and the raw 5250 protocol trace never leave in telemetry.
 
 ## License
 
