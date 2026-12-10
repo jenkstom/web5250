@@ -35,6 +35,7 @@
     "test:reads": "node scripts/read-commands-test.mjs",
     "test:f4": "node scripts/f4-prompt-test.mjs",
     "test:cursor": "node scripts/cursor-hold-test.mjs",
+    "test:diag": "node scripts/diag-redact-test.mjs",
     "test:end": "node scripts/end-key-test.mjs",
     "test:list": "node scripts/list-nav-test.mjs",
     "test:printer": "node scripts/printer-test.mjs",

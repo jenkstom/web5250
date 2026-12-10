@@ -56,9 +56,9 @@ for a commented template and `docker-compose.yml` for the full wiring:
 | `DIRECTORY_TLS_REJECT_UNAUTHORIZED` | Enforce CA validation for the directory service TLS certificate | `true` |
 | `DIRECTORY_TEMPLATE_*` | Connection settings every directory entry inherits — `NAME`/`DESCRIPTION` (`{name}`/`{host}` patterns), `PORT`, `SSL`, `TERM_TYPE`, `CODEPAGE`, `DEV_PREFIX`, `NO_DEV_NAME`, `PROXY_HOST/PORT/USER/PASSWORD`, `PRINTER_ENABLED/DEVNAME/MODE`, `RECORDING`; entries may override `port`/`ssl` per row | port 23, else the gateway defaults |
 | `FRAME_ANCESTORS` | When set, HTML responses carry `Content-Security-Policy: frame-ancestors …` to restrict which origins may embed the app in an iframe (e.g. `https://angular.internal`) | unset (any) |
-| `SHOW_DIAG_BUTTON` | Show the `Diag` button in the top bar (copies raw 5250 session diagnostics to the clipboard for bug reports) | `false` |
+| `SHOW_DIAG_BUTTON` | Show the `Diag` button in the top bar (copies the raw 5250 session diagnostics to the clipboard for bug reports; what was typed into non-display fields is masked) | `false` |
 | `IBM_I_TRACE_CONSOLE` | Mirror the per-session 5250 protocol trace (negotiation bytes, first records' hex, field maps) into the container log; `false` keeps the trace in memory for the Diag button only | `true` |
-| `IBM_I_TRACE_RECORDS` | Cap on how many inbound records each session's Diag trace captures | `200` (clamped 8–5000) |
+| `IBM_I_TRACE_RECORDS` | Cap on how many inbound records (counted from the start of the session) each session's Diag trace captures | `200` (clamped 8–5000) |
 | `WEB5250_TRACE` | `1` dumps raw TN5250 hex traffic to the log (debugging) | – |
 | `AOS_CUSTOMER` | OpenTelemetry resource attribute `aos.customer` (trimmed and lowercased); missing or blank reports `undefined` | `undefined` |
 | `AOS_INSTANCE` | OpenTelemetry resource attribute `aos.instance` (trimmed and lowercased); missing or blank reports `undefined` | `undefined` |

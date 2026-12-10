@@ -1108,8 +1108,12 @@ export class Screen5250 {
    *   no SBA prefixes.
    * - READ MDT FIELDS (0x52/0x83): only MDT fields, trailing blanks
    *   stripped, each prefixed with SBA + 1-based row/col.
+   *
+   * `redact` builds the same record with the text of non-display fields
+   * (passwords) replaced by same-length fill - for the Diag log only; the
+   * host is always sent the unredacted record.
    */
-  buildReadResponse(): Buffer {
+  buildReadResponse(redact = false): Buffer {
     const out: number[] = [];
     const isMdtRead =
       this.readType === C.CMD_READ_MDT_FIELDS ||
@@ -1126,6 +1130,9 @@ export class Screen5250 {
         let text = this.fieldText(f);
         if (isMdtRead) {
           text = text.replace(/[ \u0000]+$/, '');
+        }
+        if (redact && C.isNonDisplayAttr(f.attr)) {
+          text = '*'.repeat(text.length);
         }
 
         let signed = false;

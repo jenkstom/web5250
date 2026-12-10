@@ -46,6 +46,10 @@ npm run test:systems    # systems catalog: the host-assigned-device switch
                         #   (store round trip, export/import, older catalogs)
 npm run test:real       # regression: real-IBM-i SF-order dialect (no FFW bytes,
                         #   WCC0 lock bits, attr-only Start-of-Field orders)
+npm run test:cursor     # cursor rules on a self-refreshing screen: the
+                        #   "Leave Cursor" flag, Move Cursor, new format table
+npm run test:diag       # Diag trace masks passwords (non-display fields) in
+                        #   the logged reply bodies; the host still gets them
 node scripts/mock-host.mjs &   # visual/mobile tests drive real Chromium
 PORT=8080 IBM_I_HOST=127.0.0.1 IBM_I_PORT=8023 ADMIN_PIN=1234 npm start &
 npm run visual          # screenshots land in artifacts/

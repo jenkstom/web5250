@@ -103,9 +103,11 @@ export class Tn5250Client {
   /**
    * Session protocol capture: raw hex of the first records (the sign-on
    * screens), the parsed field table whenever it changes, and every outgoing
-   * AID payload. Enough to diagnose a real host's data-stream dialect from
-   * `docker logs` alone. The same lines are kept in a bounded buffer so a
-   * browser can export them (diagnostics button) without container access;
+   * AID payload - with what was typed into non-display fields masked, so a
+   * sign-on never leaves a password in the log or in an exported capture.
+   * Enough to diagnose a real host's data-stream dialect from `docker logs`
+   * alone. The same lines are kept in a bounded buffer so a browser can
+   * export them (diagnostics button) without container access;
    * IBM_I_TRACE_CONSOLE=false keeps the console mirror off.
    */
   private readonly diagLines: string[] = [];
@@ -372,7 +374,7 @@ export class Tn5250Client {
     this.diag(
       `[tn5250 ${this.opts.deviceName ?? '-'}] aid 0x${aid.toString(16)} ` +
         `cursor=${this.screen.rowOf(this.screen.cursorPos)},${this.screen.colOf(this.screen.cursorPos)} ` +
-        `read=0x${this.screen.readType.toString(16)} body=${body.toString('hex')}`
+        `read=0x${this.screen.readType.toString(16)} body=${this.bodyForDiag(body)}`
     );
 
     this.screen.waitingForInput = false;
@@ -406,7 +408,7 @@ export class Tn5250Client {
     this.diag(
       `[tn5250 ${this.opts.deviceName ?? '-'}] aid 0x${aid.toString(16)} ` +
         `cursor=${this.screen.rowOf(this.screen.cursorPos)},${this.screen.colOf(this.screen.cursorPos)} ` +
-        `read=0x${this.screen.readType.toString(16)} body=${body.toString('hex')}`
+        `read=0x${this.screen.readType.toString(16)} body=${this.bodyForDiag(body)}`
     );
     if (wasWaiting) {
       this.screen.waitingForInput = false;
@@ -414,6 +416,15 @@ export class Tn5250Client {
     }
     this.telnet.sendGds(0, 3, Buffer.concat([Buffer.from([...this.cursorBytes(), aid]), body]));
     this.onScreenChange();
+  }
+
+  /**
+   * Reply body for the Diag log: what the operator typed into a non-display
+   * field is masked, so a Diag export (and the container log when Diag
+   * mirroring is on) never carries a password. An empty body logs empty.
+   */
+  private bodyForDiag(body: Buffer): string {
+    return body.length ? this.screen.buildReadResponse(true).toString('hex') : '';
   }
 
   /**
@@ -433,7 +444,7 @@ export class Tn5250Client {
     this.diag(
       `[tn5250 ${this.opts.deviceName ?? '-'}] MOUSE PROBE aid 0x${aid.toString(16)} ` +
         `click=${r1},${c1} cursor=${this.screen.rowOf(this.screen.cursorPos)},${this.screen.colOf(this.screen.cursorPos)} ` +
-        `read=0x${this.screen.readType.toString(16)} body=${body.toString('hex')}`
+        `read=0x${this.screen.readType.toString(16)} body=${this.bodyForDiag(body)}`
     );
 
     this.screen.waitingForInput = false;
@@ -461,7 +472,7 @@ export class Tn5250Client {
     this.diag(
       `[tn5250 ${this.opts.deviceName ?? '-'}] mouse aid 0x${aid.toString(16)} ` +
         `cursor=${this.screen.rowOf(this.screen.cursorPos)},${this.screen.colOf(this.screen.cursorPos)} ` +
-        `waiting=${wasWaiting} read=0x${this.screen.readType.toString(16)} body=${body.toString('hex')}`
+        `waiting=${wasWaiting} read=0x${this.screen.readType.toString(16)} body=${this.bodyForDiag(body)}`
     );
     if (wasWaiting) {
       this.screen.waitingForInput = false;
