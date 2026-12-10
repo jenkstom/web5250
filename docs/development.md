@@ -98,3 +98,9 @@ live updates, input rejection, teardown).
 WCC bits) and guards against the class of bugs where fields parse but turn
 out unenterable (bypass-poisoned) or the read response lands at the wrong
 buffer address (CPF1296 on valid input).
+
+`test:cursor` replays the Write To Display cursor rules a screen that
+refreshes itself under the operator depends on: control byte 2 bit 6 (the
+"Leave Cursor" flag) keeps the cursor where the operator put it across a
+rewrite and lets a Move Cursor order win, and a new format table (SOH /
+CLEAR FORMAT TABLE) forgets the previous Insert Cursor address.

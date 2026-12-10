@@ -132,6 +132,16 @@ export class Screen5250 {
   cursorPos = 0;
   homePos = 0;
   pendingInsert = false;
+  /**
+   * WTD control byte 2 bit 6 (X'40'), the "Leave Cursor" flag: set means the
+   * cursor does NOT move when the keyboard unlocks (5494 Functions
+   * Reference, WTD control characters). A host rewrites an auto-refresh
+   * screen every few seconds while the operator works in it; with this flag
+   * a real controller leaves the cursor where the operator put it (or where
+   * a Move Cursor order sent it) instead of pulling it back to the
+   * insert-cursor home.
+   */
+  cursorHold = false;
 
   insertMode = false;
   messageWait = false;
@@ -199,6 +209,7 @@ export class Screen5250 {
     this.cursorPos = 0;
     this.homePos = 0;
     this.pendingInsert = false;
+    this.cursorHold = false;
     this.lastAttr = 0x20;
     this.masterMDT = false;
     this.waitingForInput = false;
@@ -212,9 +223,18 @@ export class Screen5250 {
     this.structureDirty = true;
   }
 
-  /** CLEAR FORMAT TABLE: drop fields but keep text. */
+  /**
+   * CLEAR FORMAT TABLE (and the SOH order, which rebuilds the table): drop
+   * fields but keep text. The insert-cursor home goes with the format it
+   * belonged to - the 5494 clears the previous Insert Cursor order here, as
+   * tn5250j's clearTable and lib5250's SOH handler do. Keeping it would let
+   * an IC order from the previous format win over the new one's default (the
+   * first non-bypass field) on writes that carry no IC of their own.
+   */
   clearFormatTable(): void {
     this.fields = [];
+    this.pendingInsert = false;
+    this.homePos = 0;
     this.structureDirty = true;
   }
 

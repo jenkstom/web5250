@@ -111,6 +111,13 @@ export const PC_CMD_MAX_LENGTH = 123;
 export const ORDER_WTDSF = 0x15; // write to display structured field
 export const ORDER_SF = 0x1d; // start of field
 
+// Write Control Character 2 (second control byte of WTD), 5494 Functions
+// Reference: bit 7 is the MSB. Bit 6 is the "Leave Cursor" flag - 0 = the
+// cursor moves to the default or IC-order position when the keyboard
+// unlocks, 1 = it does not move. (Bit 5 X'20' = reset blink, bit 3 X'08' =
+// unlock keyboard, X'04' = alarm, X'02'/X'01' = message indicator off/on.)
+export const CC2_CURSOR_HOLD = 0x40;
+
 // ---------------------------------------------------------------------------
 // AID generation codes
 // ---------------------------------------------------------------------------

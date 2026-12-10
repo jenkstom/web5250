@@ -20,6 +20,13 @@ export class Parser5250 {
   private pos = 0;
   private end = 0;
   private pendingUnlock = false;
+  /**
+   * The WTD being parsed set control byte 2 bit 6 (X'40'), the "Leave
+   * Cursor" flag: the cursor does not move when the keyboard unlocks, so an
+   * IC order in it sets the home address without moving the cursor. Known
+   * before the orders are read - the control bytes lead the command.
+   */
+  private wtdHold = false;
   /** STRPCCMD state: armed when the PCO magic matched in this record. */
   private pcArmed = false;
   private pcSaved: { chars: string[]; attrs: number[]; attrPlace: boolean[] } | null = null;
@@ -275,7 +282,11 @@ export class Parser5250 {
         this.screen.readType = cmd;
         this.screen.waitingForInput = true;
         this.pendingUnlock = true;
-        this.screen.goHome();
+        // Unlock-time homing (IC position, else the first non-bypass field),
+        // unless the write said the cursor does not move when the keyboard
+        // unlocks - then it stays where the operator left it or where a Move
+        // Cursor order put it.
+        if (!this.screen.cursorHold) this.screen.goHome();
         this.cursorChanged = true;
         break;
       }
@@ -330,9 +341,14 @@ export class Parser5250 {
   // ------------------------------------------------------------ WTD handling
   private writeToDisplay(controlsExist: boolean): void {
     let control1 = 0;
+    this.wtdHold = false;
+    // No control bytes (Write Error Code): nothing suspends unlock homing.
+    this.screen.cursorHold = false;
     if (controlsExist) {
       const control0 = this.next();
       control1 = this.next();
+      this.wtdHold = (control1 & C.CC2_CURSOR_HOLD) !== 0;
+      this.screen.cursorHold = this.wtdHold;
       this.processWcc0(control0);
     }
 
@@ -420,7 +436,12 @@ export class Parser5250 {
           if (row >= 1 && row <= this.screen.rows && col >= 1 && col <= this.screen.cols) {
             this.screen.pendingInsert = true;
             this.screen.homePos = this.screen.posOf(row, col);
-            this.screen.cursorPos = this.screen.homePos;
+            // With the "Leave Cursor" flag set the cursor is not moved to the
+            // IC address when the keyboard unlocks, so it is not moved now
+            // either: the home address alone is recorded. A following MC
+            // order still positions the cursor ("code the IC order, and then
+            // the MC order" to set home and then move).
+            if (!this.wtdHold) this.screen.cursorPos = this.screen.homePos;
             this.cursorChanged = true;
           } else {
             this.negativeResponse(C.NR_REQUEST_ERROR, 0x05, 0x01, 0x22);
@@ -600,13 +621,23 @@ export class Parser5250 {
     }
   }
 
-  /** Write Control Character 1: bell, message light, cursor placement. */
+  /**
+   * Write Control Character 1 (the WTD's second control byte): bell, message
+   * light, cursor placement.
+   */
   private processWcc1(cc1: number): void {
     if ((cc1 & 0x04) === 0x04) this.beep = true;
     if ((cc1 & 0x02) === 0x02) this.screen.messageWait = false;
     if ((cc1 & 0x01) === 0x01) this.screen.messageWait = true;
 
-    const noMove = (cc1 & 0x20) === 0x20 && (cc1 & 0x08) === 0x00;
+    // Bit 6 (X'40') is the "Leave Cursor" flag: set, the cursor does not
+    // move when the keyboard unlocks. Hosts set it on rewrites that must not
+    // disturb the operator's cursor - an auto-refresh subfile is rewritten
+    // every few seconds while the operator works in the screen - and a real
+    // controller leaves the cursor alone instead of pulling it back to the
+    // insert-cursor home. tn5250j does not implement the bit, so its
+    // empirical blink-reset reading is kept only for the write itself.
+    const noMove = this.wtdHold || ((cc1 & 0x20) === 0x20 && (cc1 & 0x08) === 0x00);
     this.screen.placeCursorAfterWrite(noMove);
     this.cursorChanged = true;
   }
